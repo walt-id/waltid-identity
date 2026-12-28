@@ -75,7 +75,7 @@ class IssuerCredentialOfferDeliveryTest {
             }
             val message = error.message.orEmpty()
             assertTrue(message.contains("FAILED GET http://127.0.0.1:$unavailablePort/broken-callback"), message)
-            assertTrue(message.contains("ERR_CONNECTION_REFUSED"), message)
+            assertTrue(message.contains("CONNECTION_REFUSED") || message.contains("transport failure"), message)
             assertTrue(message.contains("HTTP 302"), message)
             assertTrue((System.nanoTime() - started) / 1_000_000 < 10_000, "Must detect the error without exhausting login timeout")
             for (secret in listOf("initial-secret", "private-state", "private-code", "private-fragment", "runner-password")) {

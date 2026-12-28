@@ -586,7 +586,7 @@ object PresentationVerificationEngine {
             // too, so the failure could not even be recorded. Checked here, the wallet gets a 400 naming the
             // sizes, the session records why, and none of the verification work is done first.
             presentationTooLargeToStore(vpTokenContents)?.let { reason ->
-                log.warn { "Rejecting vp_token for session ${session.id}: $reason" }
+                log.warn { "Rejecting vp_token for session ${session.id}: presentation exceeds storage limit" }
                 session.updateSession(SessionEvent.presentation_validation_available) {
                     failure = SessionFailure.PresentationValidation(reason = reason, failedPolicies = emptyMap())
                 }
@@ -595,7 +595,7 @@ object PresentationVerificationEngine {
             }
 
             vpTokenStructureViolation(vpTokenContents, session.authorizationRequest.dcqlQuery)?.let { reason ->
-                log.warn { "Rejecting vp_token for session ${session.id}: $reason" }
+                log.warn { "Rejecting vp_token for session ${session.id}: invalid structure" }
                 session.updateSession(SessionEvent.presentation_validation_available) {
                     failure = SessionFailure.PresentationValidation(reason = reason, failedPolicies = emptyMap())
                 }
@@ -611,7 +611,10 @@ object PresentationVerificationEngine {
                 parseAllPresentations(vpTokenContents, session)
             } catch (e: UnparseablePresentationException) {
                 val reason = e.message!!
-                log.warn { "Rejecting vp_token for session ${session.id}: $reason" }
+                log.warn {
+                    val cause = e.cause ?: e
+                    "Rejecting vp_token for session ${session.id}: could not parse presentation (exception=${cause::class.simpleName})"
+                }
                 session.updateSession(SessionEvent.presentation_validation_available) {
                     failure = SessionFailure.PresentationValidation(reason = reason, failedPolicies = emptyMap())
                 }
@@ -739,7 +742,7 @@ object PresentationVerificationEngine {
                                 )
                                 if (!trustedAuthoritiesChecker(dcqlCredential, authorities)) {
                                     val msg = "Credential for query '$queryId' does not satisfy trusted_authorities constraint"
-                                    log.warn { msg }
+                                    log.warn { "Credential did not satisfy trusted_authorities for session ${session.id}" }
                                     session.updateSession(SessionEvent.presentation_validation_available) {
                                         failure = SessionFailure.PresentationValidation(
                                             reason = msg,

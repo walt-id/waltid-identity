@@ -20,7 +20,8 @@ public struct SigningKeySummary: View {
     }
 
     public var body: some View {
-        row(.recovery, String(localized: "Recovery", bundle: .module), recovery)
+        row(.recovery, onEdit == nil ? String(localized: "Recovery", bundle: .module)
+            : String(localized: "Signing key recovery", bundle: .module), recovery)
         row(.storage, String(localized: "Key storage", bundle: .module), storage)
         row(.approval, String(localized: "Signing approval", bundle: .module), approval)
     }

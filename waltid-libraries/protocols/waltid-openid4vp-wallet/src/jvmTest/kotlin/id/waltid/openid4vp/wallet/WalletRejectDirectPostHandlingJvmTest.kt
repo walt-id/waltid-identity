@@ -8,6 +8,8 @@ import com.nimbusds.jose.jwk.ECKey
 import com.nimbusds.jose.jwk.KeyUse
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator
 import com.sun.net.httpserver.HttpServer
+import id.walt.crypto.keys.KeyType
+import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.keys.EcCurve
 import id.walt.crypto2.keys.KeyId
@@ -24,8 +26,10 @@ import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
+import id.waltid.openid4vp.wallet.request.AuthenticatedClientFacts
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 import io.ktor.http.URLBuilder
+import io.ktor.http.Url
 import io.ktor.http.parseQueryString
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -42,9 +46,50 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 @OptIn(ExperimentalSerializationApi::class)
 class WalletRejectDirectPostHandlingJvmTest {
+
+    @Test
+    fun registeredMetadataEncryptsRejectionsDuringPresentation() = runTest {
+        val recipient = ECKeyGenerator(Curve.P_256).keyID("registered-recipient").keyUse(KeyUse.ENCRYPTION).algorithm(JWEAlgorithm.ECDH_ES).generate()
+        val publicKey = Json.parseToJsonElement(recipient.toPublicJWK().toJSONString()).jsonObject
+        val metadata = ClientMetadata(
+            jwks = ClientMetadata.Jwks(listOf(publicKey)), encryptedResponseEncValuesSupported = listOf("A256GCM"),
+        )
+        withRecordingServer { origin, requests ->
+            for (queries in listOf(emptyList(), listOf(CredentialQuery(
+                id = "credential", format = CredentialFormat.JWT_VC_JSON, meta = NoMeta,
+            )))) {
+                val previousCount = requests.size
+                val request = AuthorizationRequest(
+                    clientId = "registered-verifier", nonce = "nonce", responseUri = "$origin/response",
+                    responseMode = OpenID4VPResponseMode.DIRECT_POST_JWT,
+                    dcqlQuery = DcqlQuery(credentials = queries),
+                )
+                assertNull(request.clientMetadata)
+                val result = WalletPresentFunctionality2.walletPresentHandling(
+                    holderKey = JWKKey.generate(KeyType.Ed25519), holderDid = "did:example:holder",
+                    presentationRequestUrl = Url("openid4vp://authorize"),
+                    resolvedAuthorizationRequest = ResolvedAuthorizationRequest.Plain(
+                        request, AuthenticatedClientFacts.registered(metadata, request),
+                    ),
+                    selectCredentialsForQuery = { emptyMap() }, holderPoliciesToRun = null, runPolicies = null,
+                    transactionDataTypeRegistry = TransactionDataTypeRegistry(emptySet()),
+                ).getOrThrow()
+                assertEquals(true, result.transmissionSuccess)
+                assertEquals(previousCount + 1, requests.size)
+                assertEquals("/response", requests.last().path)
+                val form = parseQueryString(requests.last().body)
+                assertEquals(setOf("response"), form.names())
+                val encrypted = JWEObject.parse(assertNotNull(form["response"]))
+                encrypted.decrypt(ECDHDecrypter(recipient))
+                val error = Json.parseToJsonElement(encrypted.payload.toString()).jsonObject
+                assertNotNull(error["error"])
+            }
+        }
+    }
 
     @Test
     fun directPost_sendsErrorResponseToResponseUri() = runTest {
@@ -184,6 +229,28 @@ class WalletRejectDirectPostHandlingJvmTest {
                 WalletPresentFunctionality2.walletRejectHandling(resolved, "invalid_request").getOrThrow()
             }
             assertTrue(failure.message.orEmpty().contains("expired"))
+            assertTrue(requests.isEmpty())
+        }
+    }
+
+    @Test
+    fun expiredOrRevokedRegistrationPreventsDirectPostRefusal() = runTest {
+        withRecordingServer { origin, requests ->
+            val request = malformedRequest(origin, OpenID4VPResponseMode.DIRECT_POST)
+            val client = AuthenticatedClientFacts.redirectUriBound(request)
+            val expired = client.copy(registrationExpiresAt = Instant.fromEpochSeconds(1))
+            var checks = 0
+            val revoked = client.copy(recheckRegistrationStatus = {
+                require(++checks == 1) { "Registration revoked before delivery" }
+            })
+            for (facts in listOf(expired, revoked)) {
+                val resolved = ResolvedAuthorizationRequest.Plain(request, facts)
+                val failure = assertFailsWith<IllegalArgumentException> {
+                    WalletPresentFunctionality2.walletRejectHandling(resolved, "invalid_request").getOrThrow()
+                }
+                assertTrue(failure.message.orEmpty().contains("registration", ignoreCase = true))
+            }
+            assertEquals(2, checks)
             assertTrue(requests.isEmpty())
         }
     }

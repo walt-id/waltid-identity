@@ -243,10 +243,15 @@ object AuthorizationRequestResolver {
         if (requestUriMethod == RequestUriHttpMethod.POST) {
             val url = Url(requestUri)
             // Section 5.10 mandates HTTPS. Explicit fetcher HTTP configuration is for development only.
-            require(url.protocol == URLProtocol.HTTPS ||
-                    (url.protocol == URLProtocol.HTTP &&
-                            webResolveAuthReq.dataFetcherConfiguration.url?.protocols?.allowHttp == true)) {
+            val httpAllowed = webResolveAuthReq.dataFetcherConfiguration.url?.protocols?.allowHttp == true
+            require(url.protocol == URLProtocol.HTTPS || (url.protocol == URLProtocol.HTTP && httpAllowed)) {
                 "request_uri_method=post requires HTTPS"
+            }
+            if (url.protocol == URLProtocol.HTTP) {
+                log.warn {
+                    "Fetching request_uri over HTTP with request_uri_method=post because allowHttp is enabled. " +
+                        "OpenID4VP 1.0 Section 5.10 requires HTTPS; use this only for development."
+                }
             }
         }
         val walletNonce = requestUriMethod
@@ -348,7 +353,7 @@ object AuthorizationRequestResolver {
                 fetchRequestUri = fetchRequestUri,
                 trustConfiguration = trustConfiguration,
                 expectedRequestObjectAudience = expectedRequestObjectAudience,
-            )
+            ).let { it.validateRegistrationCertificates(trustConfiguration) }
         }
 
         if (requestObject != null) return resolveFromRequestObject(
@@ -359,10 +364,11 @@ object AuthorizationRequestResolver {
             trustConfiguration = trustConfiguration,
             expectedRequestObjectAudience = expectedRequestObjectAudience,
             requireOuterClientId = true,
-        )
+        ).let { it.validateRegistrationCertificates(trustConfiguration) }
 
         if (!enforceFinalRequestObject) {
             return ResolvedAuthorizationRequest.Plain(parseParametersLegacy(parameters))
+                .let { it.validateRegistrationCertificates(trustConfiguration) }
         }
         requireUnsignedRequestObjectAllowed(
             clientId = parameters["client_id"],
@@ -373,7 +379,7 @@ object AuthorizationRequestResolver {
         return ResolvedAuthorizationRequest.Plain(
             authorizationRequest = authenticated.request,
             client = authenticated.client,
-        )
+        ).let { it.validateRegistrationCertificates(trustConfiguration) }
     }
 
     /**
@@ -561,6 +567,18 @@ object AuthorizationRequestResolver {
         expectedRequestObjectAudience: String = DEFAULT_REQUEST_OBJECT_AUDIENCE,
         requireOuterClientId: Boolean = false,
         outerClientId: String? = null,
+    ): ResolvedAuthorizationRequest = resolveInlineRequestObject(
+        requestObject, trustConfiguration, expectedRequestObjectAudience, requireOuterClientId, outerClientId, {},
+    )
+
+    /** Runs platform checks on authenticated facts before registration status traffic. */
+    suspend fun resolveInlineRequestObject(
+        requestObject: String,
+        trustConfiguration: ClientIdTrustConfiguration,
+        expectedRequestObjectAudience: String = DEFAULT_REQUEST_OBJECT_AUDIENCE,
+        requireOuterClientId: Boolean = false,
+        outerClientId: String? = null,
+        validateAuthenticatedRequest: (ResolvedAuthorizationRequest) -> Unit,
     ): ResolvedAuthorizationRequest = resolveFromRequestObject(
         requestObject = requestObject,
         outerClientId = outerClientId,
@@ -569,7 +587,7 @@ object AuthorizationRequestResolver {
         trustConfiguration = trustConfiguration,
         expectedRequestObjectAudience = expectedRequestObjectAudience,
         requireOuterClientId = requireOuterClientId,
-    )
+    ).also(validateAuthenticatedRequest).let { it.validateRegistrationCertificates(trustConfiguration) }
 
     private suspend fun resolveFromRequestObject(
         requestObject: String,
