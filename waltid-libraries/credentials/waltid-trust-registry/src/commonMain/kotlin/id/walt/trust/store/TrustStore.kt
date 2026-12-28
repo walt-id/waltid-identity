@@ -29,6 +29,27 @@ interface TrustStore {
         identities: List<ServiceIdentity>
     )
 
+    /**
+     * [replaceSourceData] if [accept] holds for the source stored under the same id at the moment of the write, or
+     * for null when there is none. Returns whether it wrote.
+     *
+     * A store shared by concurrent writers must check and write in one transaction or under one lock, so that no
+     * other write lands between them: a refresh relies on this to never replace a newer list with an older one. The
+     * default reads, then writes, which is atomic only for a store with a single writer. [accept] may be called more
+     * than once when a store retries a conflicting transaction.
+     */
+    suspend fun replaceSourceDataIf(
+        source: TrustSource,
+        entities: List<TrustedEntity>,
+        services: List<TrustedService>,
+        identities: List<ServiceIdentity>,
+        accept: (stored: TrustSource?) -> Boolean
+    ): Boolean {
+        if (!accept(getSource(source.sourceId))) return false
+        replaceSourceData(source, entities, services, identities)
+        return true
+    }
+
     suspend fun getSource(sourceId: String): TrustSource?
     suspend fun listSources(): Flow<TrustSource>
     suspend fun updateSourceFreshness(sourceId: String, freshnessState: FreshnessState)

@@ -105,6 +105,8 @@ kotlin {
             implementation(identityLibs.ktor.serialization.kotlinx.json)
             implementation(identityLibs.ktor.client.content.negotiation)
             implementation(identityLibs.whyoleg.cryptography.random)
+            implementation(identityLibs.cryptography.core)
+            api(identityLibs.kotlinx.io.core)
             api(project(":waltid-libraries:protocols:waltid-openid4vc-wallet"))
             implementation(project(":waltid-libraries:crypto:waltid-crypto2-signum"))
             implementation(identityLibs.sqldelight.runtime)
@@ -117,9 +119,12 @@ kotlin {
             implementation(identityLibs.kotlinx.serialization.json)
             implementation(identityLibs.kotlinx.datetime)
             implementation(identityLibs.kotlincrypto.hash.sha2)
+            implementation(identityLibs.kotlincrypto.macs.hmac.sha2)
             implementation(identityLibs.ktor.client.core)
         }
         commonTest {
+            kotlin.srcDir("src/testFixtures/kotlin")
+            kotlin.srcDir("../../credentials/waltid-registration-certificates/src/commonTestFixtures/kotlin")
             kotlin.srcDir("src/scaTestFixtures/kotlin")
             kotlin.srcDir("src/issuanceTestFixtures/kotlin")
             kotlin.srcDir("../../sdjwt/waltid-sdjwt/src/typeMetadataTestFixtures/kotlin")
@@ -161,6 +166,7 @@ kotlin {
                     implementation(identityLibs.sqldelight.sqlite.driver)
                     // Independent reader oracle; never part of the published wallet runtime.
                     implementation(identityLibs.multipaz.jvm)
+                    implementation(identityLibs.nimbus.jose.jwt)
                 }
             }
         }
@@ -183,6 +189,7 @@ kotlin {
         }
         if (enableAndroidBuild) {
             val androidDeviceTest = getByName("androidDeviceTest") {
+                kotlin.srcDir("src/testFixtures/kotlin")
                 kotlin.srcDir("../../../waltid-services/waltid-openid4vp-conformance-runners/src/deviceShared/kotlin")
                 kotlin.srcDir("src/scaTestFixtures/kotlin")
                 if (enableProximityPhysicalTests) {

@@ -8,6 +8,7 @@ import io.ktor.client.plugins.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import kotlinx.coroutines.CancellationException
 import okhttp3.Dns
 import java.io.IOException
 import java.net.Inet6Address
@@ -34,7 +35,8 @@ private val log = KotlinLogging.logger {}
  * - Deployment opt-outs for loopback and private networks from [PrivateNetworkGuardSettings]
  *   (`network-fetch-guard.conf`), shared with every other guarded server-side fetch
  * - DNS pinning to prevent TOCTOU/rebinding attacks
- * - Request timeouts to prevent resource exhaustion
+ * - Request timeouts and [FetcherSecurityConfig.maxResponseBytes] to prevent resource exhaustion
+ * - URLs in logs and errors redacted by [SourceUrlRedaction]
  */
 actual object SourceFetcher {
 
@@ -116,10 +118,15 @@ actual object SourceFetcher {
         }
     }
 
+    /**
+     * Logs and errors name [url] only as [SourceUrlRedaction.describe] does, since a signed query or user information
+     * in it is a credential.
+     */
     actual suspend fun fetch(url: String, config: FetcherSecurityConfig): FetchResult {
+        val destination = SourceUrlRedaction.describe(url)
         val validationResult = validateUrl(url, config)
         if (!validationResult.first) {
-            log.warn { "URL validation failed for $url: ${validationResult.second}" }
+            log.warn { "URL validation failed for $destination: ${validationResult.second}" }
             return FetchResult(
                 success = false,
                 error = "URL validation failed: ${validationResult.second}"
@@ -129,35 +136,35 @@ actual object SourceFetcher {
         val client = createClient(config)
 
         return try {
-            log.info { "Fetching trust source from: $url" }
-            val response = client.get(url)
-
-            if (response.status.isSuccess()) {
-                FetchResult(
-                    success = true,
-                    content = response.bodyAsText(),
-                    contentType = response.contentType()?.toString(),
-                    statusCode = response.status.value
-                )
-            } else {
-                FetchResult(
-                    success = false,
-                    statusCode = response.status.value,
-                    error = "HTTP ${response.status.value}: ${response.status.description}"
-                )
-            }
+            log.info { "Fetching trust source from: $destination" }
+            val result = SourceFetcherCommon.get(client, Url(url), config)
+            if (!result.success) log.warn { "Failed to fetch trust source from $destination: ${result.error}" }
+            result
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: UnknownHostException) {
-            log.warn { "SSRF protection blocked request to $url: ${e.message}" }
-            FetchResult(success = false, error = "Blocked by security policy: ${e.message}")
+            val error = SourceFetcherCommon.errorText(e)
+            log.warn { "SSRF protection blocked request to $destination: $error" }
+            FetchResult(success = false, error = "Blocked by security policy: $error")
         } catch (e: BlockedAddressException) {
-            log.warn { "SSRF protection blocked request to $url: ${e.message}" }
-            FetchResult(success = false, error = "Blocked by security policy: ${e.message}")
+            val error = SourceFetcherCommon.errorText(e)
+            log.warn { "SSRF protection blocked request to $destination: $error" }
+            FetchResult(success = false, error = "Blocked by security policy: $error")
         } catch (e: Exception) {
-            log.error(e) { "Failed to fetch trust source from $url" }
-            FetchResult(success = false, error = e.message ?: "Unknown error")
+            unexpectedFailure(destination, e)
         } finally {
             client.close()
         }
+    }
+
+    /**
+     * Logs [e] by its type and [SourceFetcherCommon.errorText] only, never the throwable: its message and those of its
+     * causes can quote the URL with its signed query, as Ktor's timeouts do.
+     */
+    internal fun unexpectedFailure(destination: String, e: Exception): FetchResult {
+        val error = SourceFetcherCommon.errorText(e)
+        log.warn { "Failed to fetch trust source from $destination: ${e::class.simpleName}: $error" }
+        return FetchResult(success = false, error = error)
     }
 
     actual fun detectFormat(contentType: String?, content: String): SourceFormat {

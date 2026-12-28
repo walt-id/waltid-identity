@@ -21,6 +21,7 @@ import java.security.MessageDigest
 import java.security.Signature
 import java.security.cert.X509Certificate
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -241,6 +242,72 @@ class DefaultTrustRegistryServiceTest {
             assertTrue(refreshed.success, refreshed.error)
             assertEquals(AuthenticityState.AUTHENTICATED, refreshed.assurance?.authenticityState)
             assertEquals(url, service.listSources().first().sourceUrl)
+        }
+    }
+
+    @Test
+    @ResourceLock(Resources.GLOBAL)
+    fun `a background refresh of a compact JWS LoTE skips it unchanged, stores a newer one and refuses an older one`() = runBlocking {
+        val signer = TestCertificates.createChain("URL Source Signer")
+        fun signed(sequence: Int) = compactJws(lote(signer.root, sequence = sequence), signer.root, signer.rootKeyPair.private)
+        val served = AtomicReference(signed(1))
+        withTrustListServer({ served.get() }, "application/jwt") { url ->
+            val service = DefaultTrustRegistryService(InMemoryTrustStore())
+            val options = SourceLoadOptions(
+                acceptancePolicy = SourceAcceptancePolicy.REQUIRE_AUTHENTICATED,
+                trustedSignerCertificates = listOf(TestCertificates.derBase64(signer.root))
+            )
+            val loaded = service.loadSourceFromUrl("pid", url, options)
+            assertTrue(loaded.success, loaded.error)
+
+            val unchanged = service.refreshSourceFromUrl("pid", url, options, skipUnchanged = true)
+            assertTrue(unchanged.success && unchanged.unchanged, "the same signed list is not loaded again: $unchanged")
+
+            served.set(signed(2))
+            val newer = service.refreshSourceFromUrl("pid", url, options, skipUnchanged = true)
+            assertTrue(newer.success && !newer.unchanged, "a newer signed list is stored: $newer")
+            assertEquals(AuthenticityState.AUTHENTICATED, newer.assurance?.authenticityState)
+            assertEquals("2", service.listSources().first().sequenceNumber)
+
+            served.set(signed(1))
+            val older = service.refreshSourceFromUrl("pid", url, options, skipUnchanged = true)
+            assertEquals(SourceLoadErrorCode.SOURCE_NOT_NEWER, older.errorCode, "the sequence number inside the JWS orders it: $older")
+            assertEquals("2", service.listSources().first().sequenceNumber)
+        }
+    }
+
+    @Test
+    @ResourceLock(Resources.GLOBAL)
+    fun `an unchanged list whose signer certificate expired since it was stored is refused, not skipped`() = runBlocking {
+        val signer = TestCertificates.createChain("Expiring Source Signer", leafNotAfter = java.time.Instant.now().minusSeconds(1))
+        val expired = compactJws(lote(signer.root), signer.leaf, signer.leafKeyPair.private)
+        val options = SourceLoadOptions(
+            acceptancePolicy = SourceAcceptancePolicy.REQUIRE_AUTHENTICATED,
+            trustedSignerCertificates = listOf(TestCertificates.derBase64(signer.root))
+        )
+        withTrustListServer(expired, "application/jwt") { url ->
+            val store = InMemoryTrustStore()
+            val service = DefaultTrustRegistryService(store)
+            // The same list as stored while its signer was still valid: same URL, bytes and admission settings. The
+            // admission settings come from a list the root signs itself, loaded under the same options.
+            val probe = service.loadSourceFromContent(
+                "probe", compactJws(lote(signer.root), signer.root, signer.rootKeyPair.private), null, options
+            )
+            assertTrue(probe.success, probe.error)
+            val admittedEarlier = assertNotNull(store.getSource("probe")).copy(
+                sourceId = "pid",
+                sourceUrl = url,
+                displayName = "admitted while its signer was valid",
+                metadata = store.getSource("probe")!!.metadata +
+                    (DefaultTrustRegistryService.CONTENT_SHA256_METADATA_KEY to HashUtils.sha256Hex(expired.encodeToByteArray()))
+            )
+            store.replaceSourceData(admittedEarlier, emptyList(), emptyList(), emptyList())
+
+            val refresh = service.refreshSourceFromUrl("pid", url, options, skipUnchanged = true)
+
+            assertEquals(SourceLoadErrorCode.SIGNATURE_VALIDATION_FAILED, refresh.errorCode, "the expired signer is checked again: $refresh")
+            assertTrue(!refresh.success && !refresh.unchanged, "$refresh")
+            assertEquals(admittedEarlier, store.getSource("pid"), "the stored list stays")
         }
     }
 
@@ -503,11 +570,12 @@ class DefaultTrustRegistryServiceTest {
         serviceTypes: List<String> = listOf("http://uri.etsi.org/TrstSvc/Svctype/CA/QC"),
         annexD: Boolean = false,
         operatorName: String = "Test Operator",
+        sequence: Int = 1,
     ): String = buildJsonObject {
         put("LoTE", buildJsonObject {
             put("ListAndSchemeInformation", buildJsonObject {
                 put("LoTEVersionIdentifier", JsonPrimitive(1))
-                put("LoTESequenceNumber", JsonPrimitive(1))
+                put("LoTESequenceNumber", JsonPrimitive(sequence))
                 put("LoTEType", JsonPrimitive("http://uri.etsi.org/19602/LoTEType/EUPIDProvidersList"))
                 if (annexD) put("StatusDeterminationApproach", JsonPrimitive("http://uri.etsi.org/19602/PIDProvidersList/StatusDetn/EU"))
                 put("SchemeOperatorName", buildJsonArray { add(multilingual(operatorName)) })

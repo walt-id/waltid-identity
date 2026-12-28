@@ -78,7 +78,7 @@ class ReaderTransportTest {
         val completed = mutableListOf<NfcConnectionHandover>()
         val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Static(select), onHandover = completed::add)
         val result = ReaderNfcHandover { holder.process(it) }.read(true, false)
-        assertEquals(NfcConnectionHandover.Static(select), completed.single())
+        assertEquals(select, assertIs<NfcConnectionHandover.Static>(completed.single()).handoverSelect)
         assertEquals(MdocSessionHandover.NfcConnection(select), result.handover)
         assertContentEquals(engagement, result.deviceEngagement)
         assertEquals(ReaderEndpoint(BlePlatformRole.CENTRAL_CLIENT, uuid), result.endpoint(true, false))
@@ -94,7 +94,7 @@ class ReaderTransportTest {
                 val carrier = NfcHandoverCodec.validateRequest(request.toByteArray()).carriers.single()
                 val method = assertIs<DeviceRetrievalMethod.Ble>(NfcMdocCarrierCodec.decode(carrier, NfcMdocActor.READER))
                 offered = BleServiceUuid.fromBytes(requireNotNull(method.centralMode).uuid)
-                select(method, omitUuid = true)
+                NfcConnectionHandover.Negotiated(select(method, omitUuid = true), request)
             },
             onHandover = completed::add,
         )
@@ -146,11 +146,12 @@ class ReaderTransportTest {
                 val readerService = assertIs<DeviceRetrievalMethod.Ble>(first.value)
                 requireNotNull(readerService.centralMode)
                 assertEquals(ReaderSelectedTransportOffer.BlePeripheralServer, offers.last())
-                if (holderHosts) {
+                val answer = if (holderHosts) {
                     select(DeviceRetrievalMethod.Ble(peripheralMode = BlePeripheralMode(uuid.encoded().toByteArray())), false)
                 } else {
                     select(readerService, omitUuid = true)
                 }
+                NfcConnectionHandover.Negotiated(answer, request)
             })
             val engagement = ReaderNfcHandover { holder.process(it) }.read(true, true)
             val expected = if (holderHosts) BlePlatformRole.CENTRAL_CLIENT else BlePlatformRole.PERIPHERAL_SERVER
@@ -160,8 +161,9 @@ class ReaderTransportTest {
 
     @Test
     fun negotiatedSelectCannotSubstituteAnotherReaderEndpoint() = runTest {
-        val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated {
-            select(DeviceRetrievalMethod.Ble(centralMode = BleCentralMode(uuid.encoded().toByteArray())), omitUuid = false)
+        val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated { request ->
+            val answer = select(DeviceRetrievalMethod.Ble(centralMode = BleCentralMode(uuid.encoded().toByteArray())), omitUuid = false)
+            NfcConnectionHandover.Negotiated(answer, request)
         })
         val failure = assertFailsWith<ProximityException> { ReaderNfcHandover { holder.process(it) }.read(false, true) }
         assertIs<ProximityError.Protocol>(failure.error)
@@ -171,8 +173,8 @@ class ReaderTransportTest {
     fun negotiatedSelectRejectsAnExtraNonBleAlternativeAndUnrequestedRole() = runTest {
         val method = DeviceRetrievalMethod.Ble(peripheralMode = BlePeripheralMode(uuid.encoded().toByteArray()))
         for ((extra, readerCentral) in listOf(true to true, false to false)) {
-            val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated {
-                select(method, omitUuid = false, extraCarrier = extra)
+            val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated { request ->
+                NfcConnectionHandover.Negotiated(select(method, omitUuid = false, extraCarrier = extra), request)
             })
             val failure = assertFailsWith<ProximityException> { ReaderNfcHandover { holder.process(it) }.read(readerCentral, !readerCentral) }
             assertIs<ProximityError.Protocol>(failure.error)
@@ -190,7 +192,9 @@ class ReaderTransportTest {
         val device = resolved.auxiliaryRecords.single()
         val unreferenced = NfcHandoverCodec.encodeSelect(listOf(NfcHandoverCarrier(carrierRecord = resolved.carrierRecord)))
         val records = NdefMessage.decode(unreferenced).records + device
-        val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated { ByteString(NdefMessage(records).encode()) })
+        val holder = NfcEngagementApduProcessor(NfcEngagementConfiguration.Negotiated { request ->
+            NfcConnectionHandover.Negotiated(ByteString(NdefMessage(records).encode()), request)
+        })
         assertIs<ProximityError.Protocol>(assertFailsWith<ProximityException> {
             ReaderNfcHandover { holder.process(it) }.read(true, false)
         }.error)

@@ -2,6 +2,8 @@
 
 package id.walt.wallet2.handlers
 
+import id.walt.crypto.keys.DirectSerializedKey
+
 import id.walt.credentials.formats.W3C11
 import id.walt.credentials.signatures.JwtCredentialSignature
 import id.walt.crypto2.CryptoRuntime
@@ -29,6 +31,7 @@ import id.walt.wallet2.data.HolderDidPolicy
 import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletDidEntry
+import id.walt.wallet2.data.WalletKeyStoreEntry
 import id.walt.wallet2.data.resolveKeyMaterial
 import id.walt.wallet2.data.withVerifiedIssuanceHolderKeyBinding
 import id.walt.wallet2.stores.inmemory.InMemoryCredentialStore
@@ -45,6 +48,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -63,6 +67,34 @@ class WalletCrypto2OnlyPresentationTest {
         responseMode = OpenID4VPResponseMode.FRAGMENT, responseType = OpenID4VPResponseType.VP_TOKEN,
         dcqlQuery = DcqlQuery(listOf(CredentialQuery(id = "pid", format = CredentialFormat.JWT_VC_JSON, multiple = true, meta = NoMeta))),
     )
+
+    @Test
+    fun explicitLegacyKeyUsesRegisteredMetadataForCombinedResponse(): TestResult = runTest {
+        DidService.minimalInit()
+        val legacy = batchTestLegacyKey()
+        val registered = DidService.registerByKey("jwk", legacy)
+        dids.addDid(WalletDidEntry(registered.did, registered.didDocument.toJsonObject()))
+        val data = buildJsonObject { put("credentialSubject", buildJsonObject { put("id", registered.did) }) }
+        val signingKey = WalletKeyStoreEntry(legacy.getKeyId(), legacy, null).requireCrypto2SigningKey()
+        val signed = CompactJws.sign(data.toString().encodeToByteArray(), signingKey, JwsAlgorithm.ES256)
+        credentials.addCredential(StoredCredential("legacy", W3C11(
+            credentialData = data, issuer = "https://issuer.example", subject = registered.did,
+            signature = JwtCredentialSignature(signed.substringAfterLast('.'), buildJsonObject {}), signed = signed,
+        )))
+        val wireRequest = request.copy(clientId = "registered-verifier", responseType = OpenID4VPResponseType.VP_TOKEN_ID_TOKEN,
+            scope = "openid", idTokenType = "subject_signed", clientMetadata = null)
+        val metadata = ClientMetadata(redirectUris = listOf(callback),
+            subjectSyntaxTypesSupported = listOf("urn:ietf:params:oauth:jwk-thumbprint"), idTokenSignedResponseAlg = "ES256")
+        val built = WalletPresentationHandler.buildVpToken(wallet, BuildVpTokenRequest(
+            requestUrl = url, selectedCredentialIds = mapOf("pid" to listOf("legacy")), did = registered.did,
+            key = DirectSerializedKey(legacy),
+        ), transactionDataTypeRegistry = registry, resolveAuthorizationRequest = {
+            ResolvedAuthorizationRequest.Plain(wireRequest, AuthenticatedClientFacts.registered(metadata, wireRequest))
+        })
+        assertNotNull(built.vpToken)
+        val claims = Json.parseToJsonElement(CompactJws.decodeUnverified(assertNotNull(built.idToken)).payload.decodeToString()).jsonObject
+        assertEquals("nonce", claims["nonce"]?.jsonPrimitive?.content)
+    }
 
     private suspend fun add(id: String, method: String, bound: Boolean = true): Pair<Key, String> {
         DidService.minimalInit()

@@ -218,6 +218,9 @@ enum class TrustedEntityType {
     /** Provider of access certificates used to identify participants. */
     ACCESS_CERTIFICATE_PROVIDER,
 
+    /** Provider of relying-party registration certificates, distinct from access certificates. */
+    REGISTRATION_CERTIFICATE_PROVIDER,
+
     /** Provider listed in a relying party role. */
     RELYING_PARTY_PROVIDER,
 
@@ -383,7 +386,20 @@ data class TrustEvidence(
     val value: String,
     /** Additional context such as a leaf certificate fingerprint. Treat it as potentially identifying. */
     val metadata: Map<String, String> = emptyMap()
-)
+) {
+    companion object {
+        /**
+         * The matched certificate belongs to one entry of an ETSI TS 119 602 Annex E wallet provider list, and the
+         * matched entity ID identifies that provider alone. A registry must not report it when providers can share
+         * the ID, for example when the ID is the information URI of a country.
+         */
+        const val WALLET_PROVIDER_ENTRY = "WALLET_PROVIDER_ENTRY"
+        /** Metadata on the entry identifying the signed Annex E ServiceName across both roles. */
+        const val WALLET_SOLUTION = "walletSolution"
+        const val WALLET_ISSUANCE = "http://uri.etsi.org/19602/SvcType/WalletSolution/Issuance"
+        const val WALLET_REVOCATION = "http://uri.etsi.org/19602/SvcType/WalletSolution/Revocation"
+    }
+}
 
 /**
  * Trust evidence for one subject and purpose. Apply the caller’s [trust requirement][id.walt.trust.decision.TrustRequirement] before proceeding.
@@ -456,7 +472,12 @@ data class RefreshResult(
     val pointersLoaded: Int = 0,
     val error: String? = null,
     val errorCode: SourceLoadErrorCode? = null,
-    val assurance: SourceAssurance? = null
+    val assurance: SourceAssurance? = null,
+    /**
+     * True when a refresh found the same content the stored source was loaded from and did not load it again.
+     * The stored source stays as it is, and the counts are zero.
+     */
+    val unchanged: Boolean = false
 )
 
 @Serializable
@@ -465,5 +486,12 @@ enum class SourceLoadErrorCode {
     UNKNOWN_FORMAT,
     SOURCE_NOT_ACCEPTED,
     SIGNATURE_VALIDATION_FAILED,
-    PARSE_FAILED
+    PARSE_FAILED,
+    /** A refresh fetched a list older than the stored one, and the stored list was kept. */
+    SOURCE_NOT_NEWER,
+    /**
+     * The stored source changed while a refresh ran, for example because it was loaded again or another refresh
+     * stored a newer list, so the refresh stored nothing. The source as it is now is what counts.
+     */
+    SOURCE_CHANGED
 }

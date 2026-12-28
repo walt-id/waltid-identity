@@ -1,7 +1,9 @@
 import { createError, defineEventHandler, readBody, setResponseHeader } from "h3";
 import {
+  credentialConfigurationId,
   enterpriseAuthorizationServerMetadataUrl,
   enterpriseMetadataUrl,
+  isRecord,
   joinUrl,
   portalEventsUrl,
   resolveOfferForward,
@@ -10,6 +12,8 @@ import { newDeferredApproval } from "../utils/deferredApproval";
 import { enterpriseAuthorization } from "../utils/enterpriseSession";
 import { forwardJson, httpError, readJsonObject } from "../utils/forwardJson";
 import { redactVerifierSecrets } from "../utils/pidMaterials";
+import { canIssueCredential } from "../../utils/walletCatalog";
+import { fetchIssuerJson } from "../utils/issuerMetadata";
 
 function metadataUrls(forward: ReturnType<typeof resolveOfferForward>, base: string) {
   if (forward.wallet.issuer === "community") {
@@ -49,6 +53,18 @@ export default defineEventHandler(async (event) => {
       httpError(error);
     }
   }
+  if (forward.wallet.id === "d-you") {
+    const id = credentialConfigurationId(payload);
+    const metadata = await fetchIssuerJson(enterpriseMetadataUrl(forward.issuerTarget!), authorization);
+    const configurations = isRecord(metadata) ? metadata.credential_configurations_supported : undefined;
+    if (!isRecord(configurations) || !Object.hasOwn(configurations, id) || !isRecord(configurations[id])) {
+      throw createError({ statusCode: 400, statusMessage: "Unknown d-you credential configuration" });
+    }
+    if (!canIssueCredential(forward.wallet, configurations[id], id)) {
+      throw createError({ statusCode: 400, statusMessage: "PID issuance is unavailable for d-you in the German sandbox" });
+    }
+  }
+
   const approval = forward.body.deferred === true && forward.body.sessionId === undefined
     ? newDeferredApproval(forward.wallet)
     : undefined;

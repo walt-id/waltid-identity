@@ -4,6 +4,7 @@ import id.walt.errors.ClientFacingError
 import id.walt.errors.ClientRequestException
 import id.walt.errors.HttpStatusError
 import io.ktor.http.Url
+import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KeepGeneratedSerializer
 import kotlinx.serialization.Serializable
@@ -44,6 +45,9 @@ data class GenerateAuthorizationUrlRequest(
     @Transient
     @IntroducedAt("3")
     val rawRedirectUri: String? = null,
+    /** Return the authorization server bound to this browser transaction. */
+    @IntroducedAt("4")
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val includeAuthorizationServerIssuer: Boolean = false,
 ) : CredentialOfferSource {
     init {
         checkOfferSource()
@@ -55,6 +59,7 @@ data class GenerateAuthorizationUrlRequest(
  *
  * @constructor Keep the request, selected configuration and callback secrets together.
  */
+@OptIn(ExperimentalVersionOverloading::class, ExperimentalSerializationApi::class)
 @Serializable
 data class GenerateAuthorizationUrlResult(
     /** Open this private request in the system browser after persisting callback correlation. */
@@ -69,6 +74,12 @@ data class GenerateAuthorizationUrlResult(
     val credentialIssuerBaseUrl: String,
     /** Advertised endpoint for obtaining a fresh proof nonce, when present. */
     val nonceEndpoint: Url? = null,
+    /** Exact authorization server issuer selected when generating this URL, if requested. */
+    @IntroducedAt("2")
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val authorizationServerIssuer: String? = null,
+    /** Whether the selected server advertises issuer identification on callbacks. */
+    @IntroducedAt("2")
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 /**
@@ -101,6 +112,9 @@ data class GenerateBatchAuthorizationUrlRequest(
     @Transient
     @IntroducedAt("3")
     val rawRedirectUri: String? = null,
+    /** Return the authorization server bound to this browser transaction. */
+    @IntroducedAt("4")
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val includeAuthorizationServerIssuer: Boolean = false,
 ) : CredentialOfferSource {
     init {
         require(credentialConfigurationIds == null || (credentialConfigurationIds.isNotEmpty() &&
@@ -120,6 +134,7 @@ data class GenerateBatchAuthorizationUrlRequest(
  *
  * @constructor Keep the protected callback state with the exact configuration selection.
  */
+@OptIn(ExperimentalVersionOverloading::class, ExperimentalSerializationApi::class)
 @Serializable
 data class GenerateBatchAuthorizationUrlResult(
     /** Open this private request in the system browser after persisting callback correlation. */
@@ -134,6 +149,12 @@ data class GenerateBatchAuthorizationUrlResult(
     val credentialIssuerBaseUrl: String,
     /** Advertised endpoint for obtaining a fresh proof nonce, when present. */
     val nonceEndpoint: Url? = null,
+    /** Exact authorization server issuer selected when generating this URL, if requested. */
+    @IntroducedAt("2")
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val authorizationServerIssuer: String? = null,
+    /** Whether the selected server advertises issuer identification on callbacks. */
+    @IntroducedAt("2")
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val authorizationResponseIssParameterSupported: Boolean = false,
 ) {
     init {
         require(credentialConfigurationIds.isNotEmpty() && credentialConfigurationIds.all(String::isNotBlank) &&

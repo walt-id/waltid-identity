@@ -50,7 +50,8 @@ final class IOSNfcHostPlatformAdapter:
             deactivate: { reason in
                 await routerBridge.deactivate(reason)
             },
-            tryResetAfterFieldLoss: { await routerBridge.tryResetAfterFieldLoss() }
+            tryResetAfterFieldLoss: { await routerBridge.tryResetAfterFieldLoss() },
+            canCompleteHandoverOnFieldLoss: { await routerBridge.canCompleteHandoverOnFieldLoss() }
         ) {
         case let .ready(session):
             return Waltid_mdoc_proximity_mobileNfcHostPreparationReady(
@@ -118,6 +119,10 @@ private actor WalletCoreNfcHostRouter {
 
     func tryResetAfterFieldLoss() -> Bool {
         router.tryResetAfterFieldLoss()
+    }
+
+    func canCompleteHandoverOnFieldLoss() async -> Bool {
+        (try? await router.canCompleteHandoverOnFieldLoss().boolValue) ?? false
     }
 
     func deactivate(_ reason: IOSNfcHostBridgeCloseReason) async {

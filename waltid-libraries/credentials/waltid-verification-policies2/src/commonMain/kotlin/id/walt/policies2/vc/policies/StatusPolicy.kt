@@ -1,7 +1,7 @@
 package id.walt.policies2.vc.policies
 
 import id.walt.credentials.formats.DigitalCredential
-import id.walt.policies2.vc.policies.status.StatusPolicyImplementation.verifyWithAttributes
+import id.walt.policies2.vc.policies.status.StatusPolicyImplementation.verifyWithRevocationReport
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.model.StatusPolicyArgument
 import id.walt.policies2.vc.policies.status.model.AutoStatusPolicyAttribute
@@ -34,22 +34,37 @@ class StatusPolicy(
         credential: DigitalCredential,
         context: PolicyExecutionContext,
         trust: List<VerifiedStatusSignerTrust>,
+    ): Result<JsonElement> = verifyAndReportRevocation(credential, context, trust) {}
+
+    /** Reports only an authenticated revocation disallowed by this policy. */
+    suspend fun verifyAndReportRevocation(
+        credential: DigitalCredential,
+        context: PolicyExecutionContext,
+        trust: List<VerifiedStatusSignerTrust>,
+        onRejected: (AuthenticatedStatusRejection.Mechanism) -> Unit,
     ): Result<JsonElement> {
+        suspend fun check(
+            ietfAuthorizer: StatusListSignerAuthorizer?,
+            w3cAuthorizer: StatusListSignerAuthorizer? = ietfAuthorizer,
+        ) = verifyWithRevocationReport(credential, argument, ietfAuthorizer, w3cAuthorizer, onRejected)
+
         val configured = context.getService<StatusListSignerAuthorizer>(PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER)
         if (!checksTokenStatusList || trust.isEmpty()) {
-            return verifyWithAttributes(credential, argument, configured)
+            return check(configured)
         }
         val pidTrust = trust.filterIsInstance<VerifiedStatusSignerTrust.PidProvider>()
         if (pidTrust.isNotEmpty()) {
-            return verifyWithAttributes(credential, argument, PidRevocationServiceAuthorizer { chain, explicitAnchor ->
+            val pidAuthorizer = PidRevocationServiceAuthorizer { chain, explicitAnchor ->
                 pidTrust.any { it.verifyRevocationChain(chain, explicitAnchor) }
-            })
+            }
+            return check(pidAuthorizer)
         }
         val delegates = trust.filterIsInstance<VerifiedStatusSignerTrust.IssuingCa>()
             .map { it.certificate }.distinct().map(::delegatedStatusSignerAuthorizer)
-        if (delegates.isEmpty()) return verifyWithAttributes(credential, argument, configured)
-        return verifyWithAttributes(credential, argument) { request ->
+        if (delegates.isEmpty()) return check(configured)
+        val ietfAuthorizer = StatusListSignerAuthorizer { request ->
             configured?.authorize(request) == true || delegates.any { it.authorize(request) }
         }
+        return check(ietfAuthorizer, configured)
     }
 }

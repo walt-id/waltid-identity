@@ -92,7 +92,7 @@ internal fun solidColorPng(rgb: Int, size: Int = 32): ByteArray {
 }
 
 private fun JsonObject.locale(): String? =
-    this["locale"]?.jsonPrimitive?.contentOrNull
+    (this["locale"] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
 private fun JsonObject?.backgroundImageUri(): String? =
     this?.get("background_image")?.jsonObject?.get("uri")?.jsonPrimitive?.contentOrNull

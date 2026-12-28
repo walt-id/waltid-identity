@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Combine
 import UIKit
 import WalletDemoIdentityDocumentSupport
@@ -992,6 +993,11 @@ class WalletViewModel: ObservableObject {
     }
 
     private let walletClient: any WalletClient
+    private let historyWalletID: String
+    var historyNavigationScope: String? {
+        guard auth == .unlocked, isReady, !keyID.isEmpty else { return nil }
+        return Data(SHA256.hash(data: Data((historyWalletID + "\u{0}" + keyID).utf8))).base64EncodedString()
+    }
     private let signingProtectionStore: any WalletDemoSigningProtectionStore
     private let identityDocumentRegistrationUpdate: @Sendable () async throws -> Void
     private var identityDocumentRegistrationTask: Task<Void, Never>?
@@ -1015,6 +1021,7 @@ class WalletViewModel: ObservableObject {
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         }
     ) {
+        self.historyWalletID = walletID
         self.statusNow = statusNow
         self.statusSleep = statusSleep
         browserAuthorizationKey = "wallet.\(walletID).browser-authorization"
@@ -1066,6 +1073,9 @@ class WalletViewModel: ObservableObject {
                         accessGroup: access.keychainAccessGroup)]),
                 issuance: .init(
                     walletProvider: { try providers?.connection() },
+                    migrationProfiles: try ProcessInfo.processInfo.environment["WALLET_MIGRATION_PROFILES"].map {
+                        try JSONDecoder().decode([MigrationCredentialProfile].self, from: Data($0.utf8))
+                    } ?? [],
                     keyAttestation: { try await DemoKeyAttestationProviders.resolve(credentialIssuer: $0) },
                     developmentHttpOrigins: testOrigins
                 ),
@@ -1330,6 +1340,39 @@ class WalletViewModel: ObservableObject {
         isError = false
         statusTab = nil
         statusMessage = WalletStatusText.walletReady
+    }
+
+    func migrationWallet() async throws -> Wallet { try await walletClient.migrationWallet() }
+
+    func refreshAfterMigration() async throws {
+        let refreshed = try await walletClient.credentialSummaries()
+        try Task.checkCancellation()
+        credentials = refreshed
+        reconcileIdentityDocumentRegistrations()
+    }
+
+    func resumeMigrationIssuance(_ id: DeferredIssuanceID) async throws {
+        let pending = try await walletClient.listDeferredIssuance()
+        try Task.checkCancellation()
+        guard !isLoading, let credential = pending.first(where: { $0.id == id && $0.canResume }) else {
+            throw WalletError.invalidInput("Reopen pending issuer requests")
+        }
+        deferredCredentials = pending
+        selectedTab = .receive
+        resumeDeferredCredential(credential)
+    }
+
+    func reviewMigrationIssuance(_ session: IssuanceSession) {
+        if issuanceSession?.id == session.id {
+            selectedTab = .receive
+            return
+        }
+        startNewReceiveFlow()
+        selectedTab = .receive
+        issuanceSession = ReviewedIssuanceOffer(id: session.id, offer: session.offer)
+        offerPreview = session.offer
+        issuanceCopyCounts = Dictionary(uniqueKeysWithValues: session.offer.credentials.map { ($0.configurationID, 1) })
+        setSuccess(WalletStatusText.reviewCredentialOffer, tab: .receive)
     }
 
     func previewOffer() {

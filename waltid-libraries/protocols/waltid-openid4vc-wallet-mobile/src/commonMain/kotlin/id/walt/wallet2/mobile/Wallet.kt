@@ -4,6 +4,8 @@ package id.walt.wallet2.mobile
 
 import id.walt.wallet2.data.HolderDidPolicy
 import id.walt.wallet2.handlers.WalletIssuanceReviewState
+import id.walt.wallet2.mobile.history.integrityChecked
+
 import id.walt.crypto2.keys.KeyUseAuthorizationPolicy
 import id.walt.crypto2.keys.KeyUseAuthorizationSupport
 import id.walt.mdoc.proximity.mobile.BleProximityTransportFactory
@@ -34,9 +36,15 @@ import id.walt.wallet2.handlers.WalletIssuanceSessionState
 import id.walt.wallet2.handlers.WalletIssuanceSessionStore
 import id.walt.wallet2.handlers.WalletPresentationHandler
 import id.walt.wallet2.mobile.presentation.NativeScaPresentationAuthorizer
+import id.walt.wallet2.handlers.IssuanceOfferState
 import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenanceEnrollment
 import id.walt.wallet2.mobile.credentials.CredentialStatusMaintenancePreference
+import id.walt.wallet2.mobile.migration.*
+import id.walt.wallet2.history.*
+import kotlinx.coroutines.sync.withLock
+import kotlinx.io.Source
+import kotlinx.io.Sink
 import id.walt.wallet2.mobile.credentials.CredentialWithStatus
 import id.walt.wallet2.mobile.credentials.StatusMaintenanceEnrollmentStore
 import id.walt.wallet2.mobile.credentials.WalletCredential
@@ -92,6 +100,9 @@ import id.walt.wallet2.mobile.presentation.PresentationPreviewResult
 import id.walt.wallet2.mobile.presentation.PresentationResult
 import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.presentation.PresentationSelection
+import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import id.walt.wallet2.mobile.presentation.PresentationConfiguration
 import id.walt.wallet2.mobile.presentation.toPresentationResult
 import id.walt.wallet2.mobile.presentation.toPresentationPreviewResult
@@ -125,6 +136,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -173,8 +185,21 @@ public class Wallet internal constructor(
     private val developmentHttpOrigins: Set<String> = emptySet(),
     private val scaAuthorizer: NativeScaPresentationAuthorizer? = null,
     paymentMetadataHttpClient: HttpClient? = null,
+    private val migrationStore: WalletMigration? = null,
+    private val receiptKey: (suspend () -> id.walt.crypto2.keys.Key)? = null,
     createSigningIdentityManager: ((WalletLifecycle, suspend () -> Unit) -> SigningIdentityManager)? = null,
 ) {
+    private val transactionProfilesMutex = Mutex()
+    private var loadedPresentation = presentation.takeIf { it.transactionDataProfilesLoader == null }
+
+    private suspend fun transactionPresentation(): PresentationConfiguration = transactionProfilesMutex.withLock {
+        loadedPresentation ?: PresentationConfiguration(
+            verifierTrust = presentation.verifierTrust,
+            transactionDataProfiles = requireNotNull(presentation.transactionDataProfilesLoader).invoke(),
+            paymentCredentialIssuers = presentation.paymentCredentialIssuers,
+        ).also { loadedPresentation = it }
+    }
+
     /** Platform entry point for opening persistent wallets. */
     public companion object {}
 
@@ -187,6 +212,116 @@ public class Wallet internal constructor(
      */
     public val events: Flow<WalletEvent>
         get() = lifecycle.observe(eventStream)
+
+    /** Reviews the wallet inventory before the holder chooses which credential values may leave the wallet. */
+    public suspend fun reviewMigrationExport(): MigrationExportReview = lifecycle.use { retainedHistory.integrityChecked { migration.reviewExport(this) } }
+
+    /**
+     * Exports only the transaction log as an encrypted TS10 section 4.1 array.
+     * The [passphrase] must encode to 16–128 UTF-8 bytes.
+     */
+    public suspend fun exportTransactionLog(passphrase: CharArray, destination: Sink): Unit =
+        lifecycle.use { retainedHistory.integrityChecked { migration.exportHistory(passphrase, destination) } }
+
+    /** Authenticates the complete document and creates a wallet-owned, single-use review. */
+    public suspend fun previewMigrationImport(source: Source, passphrase: CharArray): MigrationImportReview =
+        lifecycle.use { migration.preview(this, source, passphrase) }
+
+    /** Reopens durable, unfinished restores after restart. */
+    public suspend fun pendingMigrationRestores(): List<MigrationRestore> = lifecycle.use {
+        recoverMigration()
+        migration.pending(this)
+    }
+
+    internal val retainedHistory get() = migration.log
+
+    /**
+     * Lists transactions in reverse order of addition. Restoring an older transaction puts it above
+     * earlier additions without changing its recorded time. Reuse a cursor only with this wallet and
+     * filter. The limit is 1 to 100. Call [historyEntry] to inspect the selected decision.
+     */
+    public suspend fun historyPage(type: String? = null, cursor: String? = null, limit: Int = 50): HistorySummaryPage =
+        lifecycle.use {
+            val page = retainedHistory.integrityChecked { retainedHistory.page(type, cursor, limit) }
+            HistorySummaryPage(page.entries.map { it.summary() }, page.nextCursor)
+        }
+
+    /** Reads the recorded decision offline, or returns null if the entry is gone. */
+    public suspend fun historyEntry(id: String): HistoryEntry? = lifecycle.use { retainedHistory.integrityChecked { retainedHistory.get(id) } }
+
+    /** Returns the IDs of linked copies still present. [historyCredential] checks again when opening one. */
+    public suspend fun availableHistoryCredentialIds(entryId: String): Set<String> = withCredentialReads {
+        val links = retainedHistory.integrityChecked { retainedHistory.get(entryId) }?.links ?: return@withCredentialReads emptySet()
+        accessCredentialStore {
+            links.credentialIds.filterTo(mutableSetOf()) { id -> credentialStore.getCredential(id)?.let(links::matches) == true }
+        }
+    }
+
+    /**
+     * Opens the exact copy linked to a transaction. Returns null when the entry or credential
+     * is gone, the copy has changed, or the source wallet did not supply a local link.
+     */
+    public suspend fun historyCredential(entryId: String, credentialId: String): CredentialWithStatus? = withCredentialReads {
+        val links = retainedHistory.integrityChecked { retainedHistory.get(entryId) }?.links
+        if (links == null || credentialId !in links.credentialIds) return@withCredentialReads null
+        accessCredentialStore { wallet.credentialStatuses().readCredential(credentialId) }
+            ?.takeIf { links.matches(it.credential) }
+            ?.let { CredentialWithStatus(it.credential.toWalletCredential(), it.status, it.evaluatedAt) }
+    }
+
+    private suspend fun <R : Any> eraseHistory(id: String?, erase: suspend () -> R): R =
+        WalletPresentationHandler.eraseInactiveHistory(wallet, id, erase)
+            ?: throw WalletStorageInUseException("Finish or dismiss the active sharing request before deleting its history.")
+
+    /**
+     * Erases one entry and prevents reimport into this wallet. Returns false if the entry was absent.
+     * [WalletFailure.storageInUse] means the holder must finish or dismiss the active request first.
+     */
+    public suspend fun purgeHistoryEntry(id: String): Boolean = lifecycle.use {
+        eraseHistory(id) { retainedHistory.purge(id) }
+    }
+
+    private val reportMutex = kotlinx.coroutines.sync.Mutex()
+
+    /** Checks local integrity before signing. The user chooses the recipient after reviewing the receipt. */
+    public suspend fun prepareHistoryReport(id: String): WalletReceipt = lifecycle.use {
+        reportMutex.withLock {
+            val entry = requireNotNull(retainedHistory.integrityChecked { retainedHistory.get(id) }) { "History entry unavailable" }
+            require(entry.reportable)
+            val receipt = WalletReceiptSigner.sign(entry, requireNotNull(receiptKey).invoke())
+            val report = WalletHistoryEvent(id = receipt.reportId, type = "DPAReport", facts = HistoryFacts(HistoryOutcome.Prepared),
+                links = HistoryLinks(relatedId = id))
+            retainedHistory.integrityChecked { migration.log.recordPreparedReport(entry, report) }
+            receipt
+        }
+    }
+
+    /** Creates or opens the protected receipt key for explicit public-key enrollment. */
+    public suspend fun enrollReceiptVerificationKey(): kotlinx.serialization.json.JsonObject = lifecycle.use {
+        reportMutex.withLock { WalletReceiptSigner.publicVerificationKey(requireNotNull(receiptKey).invoke()) }
+    }
+
+    /** Records an explicitly initiated OS handoff or an observed cancellation. Neither establishes DPA delivery. */
+    public suspend fun recordReportHandoff(reportId: String, handoff: ReportHandoff): Unit = lifecycle.use {
+        reportMutex.withLock {
+            val current = requireNotNull(migration.log.get(reportId))
+            require(current.type == "DPAReport" && current.provenance == HistoryProvenance.Wallet)
+            val facts = requireNotNull(current.facts)
+            val outcome = when (handoff) {
+                ReportHandoff.Started -> HistoryOutcome.HandoffStarted
+                ReportHandoff.Cancelled -> HistoryOutcome.Cancelled
+            }
+            if (facts.outcome == outcome) return@withLock
+            require(facts.outcome == HistoryOutcome.Prepared || (handoff == ReportHandoff.Cancelled && facts.outcome == HistoryOutcome.HandoffStarted))
+            migration.log.record(WalletHistoryEvent(current.id, kotlin.time.Instant.parse(requireNotNull(current.time)),
+                current.type, facts.copy(outcome = outcome), current.links))
+        }
+    }
+
+    /** Erases all history, including security incidents. Finish active sharing requests first. */
+    public suspend fun purgeTransactionHistory(): Unit = lifecycle.use {
+        eraseHistory(null) { retainedHistory.purgeAll() }
+    }
 
     /** Signing identity creation, backup and restoration; recovery integrations are explicitly configured. */
     public val signingIdentity: SigningIdentityManager
@@ -284,8 +419,11 @@ public class Wallet internal constructor(
      * Starting new offers can evict earlier idle sessions at the 32-session limit.
      */
     public suspend fun startIssuance(request: IssuanceRequest): IssuanceSession = lifecycle.use {
-        IssuanceSession.from(issuanceSessions.startOffer(issuanceKeys.offerRequest(request), preferredLocales), this)
+        startUnlinkedIssuance(request).also { migrationStore?.correlateVisit(it) }
     }
+
+    internal suspend fun startUnlinkedIssuance(request: IssuanceRequest): IssuanceSession =
+        IssuanceSession.from(issuanceSessions.startOffer(issuanceKeys.offerRequest(request), preferredLocales), this)
 
     /**
      * Reopens an offer awaiting acceptance in this wallet, including after restart. Null means there
@@ -379,6 +517,7 @@ public class Wallet internal constructor(
      * Your app schedules collection with the wallet-local delivery ID and the latest `intervalSeconds`.
      * Opening the wallet and listing deliveries never poll. An early poll returns the remaining wait.
      * A pending local save skips collection and can notify the issuer only without interactive signing.
+     * After a migration save, the wallet can request the remaining datasets under the original approval.
      * Supplying receipt verification on resume makes it required for later attempts, even on an early poll.
      * See [delivery recovery](https://docs.walt.id/community-stack/mobile-wallet/receive-credentials#resume-deferred-issuance).
      */
@@ -575,9 +714,10 @@ public class Wallet internal constructor(
      * See [recovery](https://docs.walt.id/community-stack/mobile-wallet/keys-and-storage#manage-stored-credentials).
      */
     public suspend fun deleteCredential(credentialId: String): Boolean = lifecycle.use {
-        val removed = accessCredentialStore { credentialStore.removeCredential(credentialId) }
-        wallet.notifyCredentialStatusInventoryChanged()
-        registration.afterMutation()
+        val removed = accessCredentialStore {
+            migrationStore?.deleteCredential(credentialId) ?: credentialStore.removeCredential(credentialId)
+        }
+        notifyCredentialInventoryChanged()
         return@use removed
     }
 
@@ -618,14 +758,17 @@ public class Wallet internal constructor(
                 // selection would silently widen the candidate set.
                 eligibleCredentialIds = selectedCredentialIds,
             ),
-            transactionDataTypeRegistry = presentation.transactionRegistry,
+            transactionDataTypeRegistry = { request ->
+                if (request.transactionData.isNullOrEmpty()) TransactionDataTypeRegistry()
+                else transactionPresentation().transactionRegistry
+            },
             clientIdTrustConfiguration = presentation.verifierTrust,
             onEvent = ::emitSessionEvent,
             pickerCoversDisclosure = entries.singleOrNull()?.let { entryId ->
                 { authorization, record, claims -> pickerCoversDisclosure(ownerId, entryId, authorization, record, claims, registrationProjection) }
             },
         )
-        result.toDigitalCredentialPreview(request.protocol, preferredLocales, presentation.transactionDataProfiles)
+        result.toDigitalCredentialPreview(request.protocol, preferredLocales, loadedPresentation?.transactionDataProfiles.orEmpty())
     }
 
     /**
@@ -647,7 +790,7 @@ public class Wallet internal constructor(
             wallet,
             SubmitDcApiPresentationRequest(requestId, selection.coreCredentials(), selection.coreDisclosures(), did = did),
             paymentConsentPolicy,
-        ), presentation.transactionDataProfiles)
+        ), loadedPresentation?.transactionDataProfiles.orEmpty())
     }
 
     /** Cancels a retained DC API review, including an in-flight native authorization. */
@@ -670,7 +813,7 @@ public class Wallet internal constructor(
         review: DigitalCredentialReview,
     ): DigitalCredentialResponse = withCredentialReads {
         WalletPresentationHandler.submitReviewedDcApiPresentation(
-            wallet, review.retained, presentation.transactionRegistry, scaAuthorizer, ::emitSessionEvent,
+            wallet, review.retained, (loadedPresentation?.transactionRegistry ?: TransactionDataTypeRegistry()), scaAuthorizer, ::emitSessionEvent,
         ).toDigitalCredentialResponse(review.requestId)
     }
 
@@ -786,13 +929,16 @@ public class Wallet internal constructor(
             request = PreviewPresentationRequest(
                 requestUrl = Url(requestUrl.trim()),
             ),
-            transactionDataTypeRegistry = presentation.transactionRegistry,
+            transactionDataTypeRegistry = { request ->
+                if (request.transactionData.isNullOrEmpty()) TransactionDataTypeRegistry()
+                else transactionPresentation().transactionRegistry
+            },
             clientIdTrustConfiguration = presentation.verifierTrust,
             onEvent = ::emitSessionEvent,
         )
 
         try {
-            result.toPresentationPreviewResult(preferredLocales, presentation.transactionDataProfiles)
+            result.toPresentationPreviewResult(preferredLocales, loadedPresentation?.transactionDataProfiles.orEmpty())
         } catch (failure: Throwable) {
             // No handle reached the caller, so it cannot discard this request itself.
             withContext(NonCancellable) { WalletPresentationHandler.discardPreview(wallet, result.handle) }
@@ -818,7 +964,7 @@ public class Wallet internal constructor(
     ): PresentationReview = withCredentialReads {
         PresentationReview(WalletPresentationHandler.retainPresentationReview(wallet,
             SubmitPresentationRequest(CorePresentationPreviewHandle(previewHandle.value), selection.coreCredentials(),
-                selection.coreDisclosures(), did = did), paymentConsentPolicy), presentation.transactionDataProfiles)
+                selection.coreDisclosures(), did = did), paymentConsentPolicy), loadedPresentation?.transactionDataProfiles.orEmpty())
     }
 
     /**
@@ -833,7 +979,7 @@ public class Wallet internal constructor(
      */
     public suspend fun submitPresentation(review: PresentationReview): PresentationResult = withCredentialReads {
         WalletPresentationHandler.submitReviewedPresentation(wallet, review.retained,
-            presentation.transactionRegistry, scaAuthorizer, ::emitSessionEvent).toPresentationResult()
+            (loadedPresentation?.transactionRegistry ?: TransactionDataTypeRegistry()), scaAuthorizer, ::emitSessionEvent).toPresentationResult()
     }
 
     /** Dismisses the retained preview locally without sending a refusal. Use [rejectPresentation] to reply. */
@@ -954,11 +1100,55 @@ public class Wallet internal constructor(
         lifecycle.use { localSessions.reviewState(sessionId.value) }
 
     private suspend fun stopWalletWork() {
+        migrationStore?.close()
         WalletPresentationHandler.clearPreviews(wallet)
         proximityCoordinator.shutdown()
         wallet.awaitCredentialStatusServiceClose()
         disclosureReader?.close()
         if (issuanceService.isInitialized()) localSessions.close()
+    }
+
+    private val migration: WalletMigration get() = checkNotNull(migrationStore) { "Migration requires a wallet opened with Wallet.open" }
+
+    /** Writes a TS10 compact JWE to the borrowed sink. The host closes and publishes the document. */
+    internal suspend fun exportMigration(review: MigrationExportReview, includeValuesFor: Set<String>, passphrase: CharArray,
+        destination: Sink, includeHistory: Boolean): Unit = lifecycle.use { retainedHistory.integrityChecked { migration.export(review, includeValuesFor, passphrase, destination, includeHistory) } }
+
+    internal suspend fun discardMigrationReview(token: String) { migration.discard(token) }
+
+    internal suspend fun restoreMigration(review: MigrationImportReview, itemIds: Set<String>, restoreHistory: Boolean): MigrationRestore =
+        lifecycle.use { migration.apply(this, review, itemIds, restoreHistory) }
+
+    /** Marks the selected restore item before the host opens its trusted service in a browser. */
+    internal suspend fun beginMigrationIssuerVisit(restoreId: String, itemId: String): String =
+        lifecycle.use { migration.beginVisit(restoreId, itemId) }
+
+    /** Reviews an actual offer obtained during a selected issuer visit. */
+    internal suspend fun submitMigrationOffer(restoreId: String, itemId: String, offer: IssuanceRequest): IssuanceSession =
+        lifecycle.use { migration.submitOffer(this, restoreId, itemId, offer) }
+
+    internal suspend fun postponeMigrationItem(id: String, item: String) = lifecycle.use { migration.postpone(id, item) }
+
+    internal suspend fun nextMigrationReissuance(id: String): MigrationReissuanceStep = lifecycle.use { migration.next(this, id) }
+    internal suspend fun migrationIssuanceStep(sessionId: String): MigrationReissuanceStep? {
+        val state = issuanceSessions.offerState(sessionId)
+        if (state is IssuanceOfferState.AwaitingConsent)
+            return MigrationReissuanceStep.ReviewOffer(IssuanceSession.from(state.review, this))
+        val deferred = issuanceSessions.listIssuanceContinuations().firstOrNull { it.retention?.sessionId == sessionId }
+        return when {
+            deferred != null -> MigrationReissuanceStep.ResumeDeferred(DeferredIssuanceId(deferred.id))
+            state == IssuanceOfferState.InProgress -> MigrationReissuanceStep.AwaitingIssuance(IssuanceSessionId(sessionId))
+            else -> null
+        }
+    }
+
+    internal suspend fun recoverMigration() {
+        if (migrationStore?.recover() == true) notifyCredentialInventoryChanged()
+    }
+
+    internal suspend fun notifyCredentialInventoryChanged() {
+        wallet.notifyCredentialStatusInventoryChanged()
+        registration.afterMutation()
     }
 
     private fun closePersistence() {
@@ -969,6 +1159,7 @@ public class Wallet internal constructor(
     }
 
     private suspend fun clearLocalStores() {
+        migrationStore?.forgetPendingWork()
         statusMaintenance?.retire()
         stopWalletWork()
         try {
@@ -992,9 +1183,11 @@ public class Wallet internal constructor(
 
     private var localStoresCleared = false
 
-    private val paymentConsentPolicy = PaymentConsentPolicy(
-        PaymentConsentResolver(presentation.paymentCredentialIssuers, paymentMetadataHttpClient), preferredLocales,
-        mdocPaymentSigner = scaAuthorizer?.takeIf { presentation.transactionDataProfiles.any { it.allowMdoc } }?.let { it::mdocPaymentSigner },
+    private val paymentConsentResolver = PaymentConsentResolver(presentation.paymentCredentialIssuers, paymentMetadataHttpClient)
+
+    private val paymentConsentPolicy get() = PaymentConsentPolicy(
+        paymentConsentResolver, preferredLocales,
+        mdocPaymentSigner = scaAuthorizer?.takeIf { loadedPresentation?.transactionDataProfiles.orEmpty().any { it.allowMdoc } }?.let { it::mdocPaymentSigner },
     )
 
     private val eventStream = walletEventStream()
@@ -1013,7 +1206,9 @@ public class Wallet internal constructor(
         didStore = didStore,
         holderDidPolicy = HolderDidPolicy.OptIn(automaticHolderDid),
         credentialStores = listOf(credentialStore),
+        history = migrationStore?.log,
     ).isolatePresentationPreviews().attachReceiptTrust(receiptTrust).attachIssuanceSessionState(issuanceSessionState).also { created ->
+        migrationStore?.let { created.attachIssuanceDelivery(it::delivery) }
         if (managedCredentialStatus) created.configureCredentialStatusService {
             WalletCredentialStatusService.managed(it, disclosureReader ?: EmptyCoroutineContext, ::managedCredentialStatusTrustPolicy)
         }
@@ -1093,3 +1288,11 @@ public class Wallet internal constructor(
 
 internal suspend fun WalletDidStore.didsForErasure(): List<String> =
     if (this is WalletDidIndex) listDidStrings() else listDids().map { it.did }.toList()
+
+/** Share actions the host can observe. The wallet cannot infer delivery to a recipient. */
+public enum class ReportHandoff {
+    /** The holder initiated system sharing. This does not confirm delivery. */
+    Started,
+    /** The holder stopped before sharing or cancelled the share sheet. */
+    Cancelled,
+}

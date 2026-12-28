@@ -57,8 +57,18 @@ import id.walt.wallet2.mobile.presentation.PresentationReview
 import id.walt.wallet2.mobile.presentation.PresentationSelection
 import id.walt.wallet2.status.CredentialStatusReviewChangedException
 import id.walt.wallet2.mobile.WalletFailure
+
+import id.walt.wallet2.mobile.migration.MigrationImportReview
+import id.walt.wallet2.mobile.migration.MigrationItem
+import id.walt.wallet2.mobile.migration.MigrationRestore
+import kotlinx.io.Sink
+import kotlinx.io.Source
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import id.walt.wallet2.history.WalletReceipt
+import id.walt.wallet2.history.WalletReceiptReview
+import id.walt.wallet2.history.review
+import id.walt.wallet2.mobile.ReportHandoff
 
 // The host owns consent, a durable attempt marker and the last browser or platform handoff.
 private interface Screen {
@@ -380,3 +390,50 @@ private suspend fun readOffer(
     null
 }
 // doc-snippet:end kotlin-read-offer
+
+// doc-snippet:start kotlin-wallet-migration
+suspend fun exportWallet(wallet: Wallet, sink: Sink, passphrase: CharArray, includeHistory: Boolean,
+                         chooseValues: suspend (List<MigrationItem>) -> Set<String>) {
+    val review = wallet.reviewMigrationExport()
+    review.export(chooseValues(review.items), passphrase, sink, includeHistory)
+}
+
+data class RestoreSelection(val itemIds: Set<String>, val restoreHistory: Boolean)
+
+suspend fun importWallet(wallet: Wallet, source: Source, passphrase: CharArray,
+                         choose: suspend (MigrationImportReview) -> RestoreSelection?): MigrationRestore? {
+    val review = wallet.previewMigrationImport(source, passphrase)
+    val selection = choose(review)
+    if (selection == null) {
+        review.discard()
+        return null
+    }
+    return review.restore(selection.itemIds, selection.restoreHistory)
+}
+// doc-snippet:end kotlin-wallet-migration
+
+// doc-snippet:start kotlin-history-page
+suspend fun presentationPaths(wallet: Wallet, entryId: String): List<List<String>>? {
+    val entry = wallet.historyEntry(entryId) ?: return null
+    val shared = entry.facts?.disclosed ?: entry.recordedPresentation?.presented
+    return shared?.map { it.path }
+}
+// doc-snippet:end kotlin-history-page
+
+// doc-snippet:start kotlin-history-report
+suspend fun reviewReport(
+    wallet: Wallet,
+    id: String,
+    confirm: suspend (WalletReceiptReview) -> Boolean,
+): WalletReceipt? {
+    val receipt = wallet.prepareHistoryReport(id)
+    if (confirm(receipt.review())) return receipt
+    wallet.recordReportHandoff(receipt.reportId, ReportHandoff.Cancelled)
+    return null
+}
+// doc-snippet:end kotlin-history-report
+
+// doc-snippet:start kotlin-history-purge
+suspend fun deleteHistoryEntry(wallet: Wallet, id: String): Boolean =
+    wallet.purgeHistoryEntry(id)
+// doc-snippet:end kotlin-history-purge

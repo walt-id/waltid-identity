@@ -83,6 +83,7 @@ internal data class StatusListResource(
     val freshUntil: Instant,
     val storageAllowed: Boolean,
     val bodyId: String,
+    val revalidate: Boolean,
 )
 
 internal enum class StatusListRepresentation(val accept: String) {
@@ -113,6 +114,7 @@ internal class StatusListTransport(
     private val scope: CoroutineScope,
     private val now: () -> Instant,
     private val limits: CredentialStatusLimits,
+    private val observer: () -> TokenStatusListFetchObserver? = { null },
 ) {
     // A derived client owns these final send guards without changing the caller's API client.
     private val client = client.config {
@@ -124,7 +126,6 @@ internal class StatusListTransport(
         val bytes: ByteArray,
         val etag: String?,
         val modified: String?,
-        val revalidate: Boolean,
         val cacheControl: String?,
         val expires: String?,
     )
@@ -151,7 +152,7 @@ internal class StatusListTransport(
                 rateLimits.entries.removeAll { it.value <= at }
                 rateLimits[request.uri]?.let { fail(CheckFailure.RateLimited(it)) }
                 val stored = cache[request]
-                if (!force && stored != null && !stored.revalidate &&
+                if (!force && stored != null && !stored.resource.revalidate &&
                     at >= stored.resource.retrievedAt && at < stored.resource.freshUntil
                 ) return stored.resource
                 overflowRetryAt?.takeIf { it > at }?.let { fail(CheckFailure.RateLimited(it)) }
@@ -160,8 +161,18 @@ internal class StatusListTransport(
                     Flight(session, scope.async(start = CoroutineStart.LAZY) {
                         runStatusCheck {
                             permits.withPermit {
-                                withTimeoutOrNull(limits.requestTimeout) { download(request) }
-                                    ?: fail(CheckFailure.Reason.TIMEOUT)
+                                val finish = if (request.representation == StatusListRepresentation.VC_JWT) null else observer()?.begin()
+                                val resource = try {
+                                    withTimeoutOrNull(limits.requestTimeout) { download(request) } ?: fail(CheckFailure.Reason.TIMEOUT)
+                                } catch (e: CancellationException) {
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { finish?.invoke(TokenStatusListFetchResult.Interrupted) }
+                                    throw e
+                                } catch (e: Exception) {
+                                    finish?.invoke(TokenStatusListFetchResult.Failed)
+                                    throw e
+                                }
+                                finish?.invoke(TokenStatusListFetchResult.Fetched)
+                                resource
                             }
                         }
                     })
@@ -292,14 +303,14 @@ internal class StatusListTransport(
                     if (response.contentType()?.contentSubtype in setOf("statuslist+cwt", "identifierlist+cwt")) StatusListContent.Binary(bytes)
                     else StatusListContent.Text(bytes.decodeToString())
                 }
-                val resource = StatusListResource(content, receivedAt, freshUntil, storageAllowed, fingerprint(bytes))
+                val resource = StatusListResource(content, receivedAt, freshUntil, storageAllowed, fingerprint(bytes), revalidate)
                 mutex.withLock {
                     cache.remove(request)
                     if (storageAllowed) {
                         cache[request] = Cached(resource, bytes,
                             response.headers[HttpHeaders.ETag] ?: if (notModified) previous?.etag else null,
                             response.headers[HttpHeaders.LastModified] ?: if (notModified) previous?.modified else null,
-                            revalidate, controls, expiresHeader)
+                            controls, expiresHeader)
                         while (cache.size > limits.maxCachedLists || cache.values.sumOf { it.bytes.size.toLong() } > limits.maxCachedBytes) {
                             cache.remove(cache.keys.first())
                         }

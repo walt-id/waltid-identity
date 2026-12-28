@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { supportedBatchSize } from "~/utils/batchIssuance";
+import { canIssueCredential } from "~/utils/walletCatalog";
 import type { useIssuerSession } from "~/composables/useIssuerSession";
 import type { useProfiles } from "~/composables/useProfiles";
 import {
@@ -93,7 +94,9 @@ const suggestedLimit = computed(() => Math.min(batchLimit.value, 10));
 const canSubmit = computed(() => {
   if (chooseCopies.value &&
       (!Number.isInteger(copies.value) || copies.value < 2 || copies.value > suggestedLimit.value)) return false;
-  if (!selectedCard.value) return false;
+  if (!selectedCard.value || !canIssueCredential(
+    wallet.value, selectedCard.value.configuration, selectedCard.value.credentialConfigurationId,
+  )) return false;
   if (isDcApi.value && !dcApiSupport.value.supported) {
     return false;
   }

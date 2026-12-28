@@ -10,10 +10,18 @@ internal suspend fun withTrustListServer(
     contentType: String? = null,
     status: Int = 200,
     test: suspend (String) -> Unit
+) = withTrustListServer({ body }, contentType, status, test)
+
+/** Serves what [body] returns at the time of each request. */
+internal suspend fun withTrustListServer(
+    body: () -> String,
+    contentType: String? = null,
+    status: Int = 200,
+    test: suspend (String) -> Unit
 ) {
-    val bytes = body.toByteArray()
     val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     server.createContext("/list") { exchange ->
+        val bytes = body().toByteArray()
         contentType?.let { exchange.responseHeaders.add("Content-Type", it) }
         exchange.sendResponseHeaders(status, bytes.size.toLong())
         exchange.responseBody.use { it.write(bytes) }

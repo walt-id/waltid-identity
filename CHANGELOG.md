@@ -1,5 +1,10 @@
 # Unreleased
 
+### Wallet attestation status lists signed by the provider's revocation service
+
+- Issuer2 can require authenticated wallet provider issuance and revocation roles for WIA and KA status checks. Enable `statusPolicy.acceptProviderRevocationSigner` with `x509-trust-registry` and `WALLET_PROVIDER`. Both chains must identify the same wallet solution. The default still checks the list against the attester key.
+- The trust registry gives providers in ETSI TS 119 602 Annex E JSON lists source-scoped IDs. Refresh stored lists and resolve saved provider IDs again after upgrading.
+
 ### Azure HSM signing keys (WAL-1895)
 
 - Fix `EC-HSM` and `RSA-HSM` public-key parsing in the Azure SDK and REST adapters. The SDK keeps signing with the vault version matching the stored public key after rotation.

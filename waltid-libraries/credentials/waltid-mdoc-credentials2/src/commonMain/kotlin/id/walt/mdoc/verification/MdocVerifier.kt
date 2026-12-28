@@ -1,9 +1,6 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package id.walt.mdoc.verification
 
 import id.walt.cose.CoseCertificate
-import id.walt.cose.coseCompliantCbor
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto2.keys.Key as Crypto2Key
@@ -20,7 +17,6 @@ import id.walt.mdoc.verification.verifyDeviceAuthentication as verifyDeviceAuthe
 import id.walt.mdoc.verification.verifyIssuerAuthentication as verifyIssuerAuthenticationCrypto2
 import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -58,9 +54,7 @@ object MdocVerifier {
     /** Uses a controlled clock for recorded presentations without changing the signed payload. */
     internal suspend fun verify(mdocString: String, context: MdocVerificationContext, clock: Clock): VerificationResult {
         val document = MdocParser.parseToDocument(mdocString)
-
         val sessionTranscript = buildSessionTranscriptForContext(context)
-
         return verify(document, sessionTranscript, clock)
     }
 
@@ -100,6 +94,12 @@ object MdocVerifier {
         keyAuthzResult.exceptionOrNull()?.let { errors.add("Key Authorization verification failed: ${it.message}") }
 
         val isValid = errors.isEmpty()
+        log.trace {
+            "Mdoc verification (valid=$isValid, issuerAuth=${issuerAuthResult.isSuccess}, " +
+                "msoValidity=${msoTimestampsResult.isSuccess}, deviceAuth=${deviceAuthResult.isSuccess}, " +
+                "integrity=${dataIntegrityResult.isSuccess}, issuerItems=${dataIntegrityResult.getOrNull().orEmpty().size}, " +
+                "keyAuthorized=${keyAuthzResult.isSuccess})"
+        }
 
         val docType = document.docType
         val credentialData = mergeMdocDataToJson(document)
@@ -171,41 +171,30 @@ object MdocVerifier {
     suspend fun verifyDeviceAuthentication(document: Document, mso: MobileSecurityObject, sessionTranscript: SessionTranscript) {
         log.trace { "--- Verifying device authentication ---" }
         verifyDeviceAuthenticationCrypto2(document, mso, sessionTranscript)
+        log.trace { "Device authentication passed" }
     }
 
     @Deprecated("Use verifyIssuerSignedItemDigests")
     fun verifyIssuerSignedDataIntegrity(document: Document, mso: MobileSecurityObject) {
-        log.trace { "--- MDOC DATA - ISSUER VERIFIED DATA ---" }
-        if (document.issuerSigned.namespaces == null) {
-            log.trace { "No issuer-verified data in this mdoc" }
-        }
-        verifyIssuerSignedItemDigests(document, mso)
+        val verified = verifyIssuerSignedItemDigests(document, mso)
+        log.trace { "Issuer-signed data integrity verified (items=${verified.size})" }
     }
 
     fun verifyDeviceKeyAuthorization(document: Document, mso: MobileSecurityObject) {
-        log.trace { "--- MDOC DATA - HOLDER VERIFIED DATA ---" }
+        val namespaces = document.deviceSigned?.namespaces?.value?.entries.orEmpty()
+        log.trace {
+            "Checking device key authorization (namespaces=${namespaces.size}, items=${namespaces.values.sumOf { it.entries.size }})"
+        }
+        if (namespaces.isEmpty()) return
 
-        val deviceSignedNamespaces = document.deviceSigned?.namespaces?.value?.entries
-        if (deviceSignedNamespaces == null) {
-            log.trace { "No holder-verified data in this mdoc (no namespaces in DeviceSigned)." }
-        } else {
-            if (deviceSignedNamespaces.isEmpty()) {
-                log.trace { "Namespace list in DeviceSigned exists, but is empty." }
-            } else {
-                val keyAuthorization = mso.deviceKeyInfo.keyAuthorizations
-                    ?: throw IllegalArgumentException("Found holder-verified data, but KeyAuthorization is fully missing")
-
-                deviceSignedNamespaces.entries.forEach { (namespace, deviceSignedItems) ->
-                    val isNamespaceFullAuthorized = keyAuthorization.namespaces?.contains(namespace) == true
-
-                    deviceSignedItems.entries.forEach { deviceSignedItem ->
-                        val elementIdentifier = deviceSignedItem.key
-
-                        val isElementAuthorized = keyAuthorization.dataElements?.get(namespace)?.contains(elementIdentifier) == true
-
-                        require(isNamespaceFullAuthorized || isElementAuthorized) { "The holder-verified data $namespace - $elementIdentifier is not authorized in KeyAuthorization" }
-
-                    }
+        val keyAuthorization = mso.deviceKeyInfo.keyAuthorizations
+            ?: throw IllegalArgumentException("Found holder-verified data, but KeyAuthorization is fully missing")
+        namespaces.forEach { (namespace, items) ->
+            val namespaceAuthorized = keyAuthorization.namespaces?.contains(namespace) == true
+            val authorizedElements = keyAuthorization.dataElements?.get(namespace)
+            items.entries.forEach { (elementIdentifier, _) ->
+                require(namespaceAuthorized || authorizedElements?.contains(elementIdentifier) == true) {
+                    "The holder-verified data $namespace - $elementIdentifier is not authorized in KeyAuthorization"
                 }
             }
         }

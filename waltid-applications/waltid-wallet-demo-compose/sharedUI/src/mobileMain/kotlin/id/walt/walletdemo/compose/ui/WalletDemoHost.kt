@@ -30,6 +30,7 @@ import id.walt.walletdemo.compose.logic.CredentialDetails
 import id.walt.walletdemo.compose.logic.DemoReaderTrustSettingsController
 import id.walt.walletdemo.compose.logic.WalletSessionState
 import id.walt.walletdemo.compose.logic.WalletAuthState
+import id.walt.walletdemo.compose.logic.toDemoIssuanceSession
 import id.walt.walletdemo.compose.logic.WalletDemoController
 import id.walt.walletdemo.compose.logic.WalletDemoProximityController
 import id.walt.walletdemo.compose.logic.WalletDemoProximityUiState
@@ -50,6 +51,8 @@ fun WalletDemoHost(
     proximityController: WalletDemoProximityController,
     readerTrustSettingsController: DemoReaderTrustSettingsController,
     branding: WalletDemoBranding = WalletDemoBranding(),
+    migrationWallet: (suspend () -> id.walt.wallet2.mobile.Wallet)? = null,
+    historyWalletId: String? = null,
 ) {
     val walletState by controller.state.collectAsState()
     val proximity by proximityController.state.collectAsState()
@@ -79,6 +82,9 @@ fun WalletDemoHost(
     LaunchedEffect(proximity.canChangeConnectionOptions) {
         if (proximity.active && !proximity.closing && !proximity.canChangeConnectionOptions) showingConnectionOptions = false
     }
+    val credentials = (walletState.session as? WalletSessionState.Ready)?.credentials.orEmpty()
+    val historyReturn = rememberWalletHistoryReturn(historyWalletId, (walletState.session as? WalletSessionState.Ready)
+        ?.takeIf { walletState.auth is WalletAuthState.Unlocked }?.keyId)
     val credentialIds = if (showingNearbySheet) displayedProximity.displayedCredentialIds else emptySet()
     val displayedReview = displayedProximity.displayedReview
     val credentialDetailsById by key(controller, displayedReview?.reviewId, credentialIds) {
@@ -115,11 +121,22 @@ fun WalletDemoHost(
     LaunchedEffect(walletState.proximityApprovalMode, walletState.proximityTransportProfile) {
         proximityController.refreshPreferences()
     }
+    val migrationContent: WalletMigrationDestination? = if (migrationWallet == null) null else { onRestored, close ->
+        WalletMigrationScreen(migrationWallet, onRestored, close,
+            onChanged = controller::refreshCredentialsFromStore,
+            onIssuance = { session -> controller.reviewMigrationIssuance(session.toDemoIssuanceSession()); close() },
+            onDeferred = { id -> controller.resumeDeferredCredential(id); close() })
+    }
+    val history: WalletHistoryDestination? = migrationWallet?.let { open ->
+        { id, close -> WalletHistoryScreen(open, credentials, close, id, controller::refreshCredentialsFromStore) }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalWalletMigration provides migrationContent,
+        LocalWalletHistory provides history, LocalWalletHistoryReturn provides historyReturn) {
     WalletDemoAppHost(
         controller = controller,
         branding = branding,
         onStartProximityPresentation = (proximityController::start).takeUnless { trustSettings.loading },
-        onResetWallet = { controller.resetWallet { proximityController.closeAndAwait() } },
+        onResetWallet = { historyReturn?.save(null); controller.resetWallet { proximityController.closeAndAwait() } },
         presentationContent = if (showingNearbySheet) {
             {
                 WalletReviewHost(proximity.canClose, proximityController::requestClose,
@@ -230,4 +247,5 @@ fun WalletDemoHost(
             )
         },
     )
+    }
 }

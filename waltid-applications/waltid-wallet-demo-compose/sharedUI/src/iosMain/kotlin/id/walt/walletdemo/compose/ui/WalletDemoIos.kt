@@ -1,3 +1,5 @@
+@file:OptIn(kotlin.experimental.ExperimentalNativeApi::class)
+
 package id.walt.walletdemo.compose.ui
 
 import androidx.compose.ui.window.ComposeUIViewController
@@ -107,6 +109,9 @@ fun walletDemoViewController(
     installWalletImageLoader()
     val parsedSigningProtectionMode = WalletDemoSigningProtectionMode.parse(signingProtectionMode)
     val config = DemoWalletConfig(
+        historyTestCaPem = if (kotlin.native.Platform.isDebugBinary)
+            platform.Foundation.NSProcessInfo.processInfo.environment["WALLET_HISTORY_TEST_CA_PEM"] as? String else null,
+        migrationProfilesJson = platform.Foundation.NSProcessInfo.processInfo.environment["WALLET_MIGRATION_PROFILES"] as? String,
         walletId = walletId,
         walletProviderDisplayName = walletProviderDisplayName,
         walletProviderBaseUrl = walletProviderBaseUrl,
@@ -192,7 +197,8 @@ fun walletDemoViewController(
                 }
             }
         }
-        WalletDemoHost(controller, proximityController, readerTrustSettingsController)
+        WalletDemoHost(controller, proximityController, readerTrustSettingsController,
+            migrationWallet = wallet::migrationWallet, historyWalletId = config.walletId)
     }
 }
 

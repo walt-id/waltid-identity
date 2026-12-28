@@ -12,6 +12,7 @@ import id.walt.wallet2.mobile.issuance.IssuanceSession
 import id.walt.wallet2.mobile.issuance.IssuanceAuthorizationId
 import id.walt.wallet2.mobile.issuance.IssuanceSessionId
 import id.walt.wallet2.mobile.Wallet
+import id.walt.wallet2.mobile.migration.MigrationCredentialProfile
 import dev.whyoleg.cryptography.CryptographyProvider
 import dev.whyoleg.cryptography.algorithms.SHA256
 import id.walt.wallet2.mobile.identity.*
@@ -54,11 +55,13 @@ import kotlinx.coroutines.flow.map
 
 internal class SdkDemoWallet(
     private val wallet: Wallet,
-    private val warning: String? = null,
+    private val warning: () -> String? = { null },
     private val isIos: Boolean = false,
     private val onRegistrationRefreshed: suspend () -> Unit = {},
     private val preferredSigningProtection: WalletDemoSigningProtection = WalletDemoSigningProtection.Biometric,
-) : ProximityDemoWallet {
+) : MobileDemoWallet {
+    override suspend fun migrationWallet(): Wallet = wallet
+
     override suspend fun proximityPresentationCapabilities(
         configuration: ProximityConfiguration,
     ): ProximityCapabilities =
@@ -243,7 +246,7 @@ internal class SdkDemoWallet(
                 did = result.did,
                 publicJwk = result.publicJwk,
                 signingProtection = result.authorization.toDemoSigningProtection(),
-                warning = warning,
+                warning = warning(),
             )
         }
 
@@ -519,10 +522,14 @@ suspend fun Wallet.acceptDemoOffer(
         .toDemoIssuanceOutcome()
 }
 
+internal fun DemoWalletConfig.migrationProfiles(): List<MigrationCredentialProfile> =
+    migrationProfilesJson?.let { kotlinx.serialization.json.Json.decodeFromString<List<MigrationCredentialProfile>>(it) }.orEmpty()
+
 internal fun DemoWalletConfig.issuanceConfiguration(preferences: WalletDemoProviderPreferences): IssuanceConfiguration {
     val demoAttesters = DemoKeyAttestationProviders()
     return IssuanceConfiguration(
         developmentHttpOrigins = developmentHttpOrigins,
+        migrationProfiles = migrationProfiles(),
         walletProvider = {
             preferences.providerForIssuance()?.let { provider ->
                 WalletProviderConfig(provider.baseUrl, provider.servicePath, bearerToken = { preferences.session(provider) })
@@ -543,7 +550,7 @@ internal fun PresentationPreviewResult.toDemoPreviewResult(): WalletDemoPresenta
             WalletDemoPresentationPreviewResult.Invalid(
                 WalletDemoPresentationError(
                     requestEvidence = request.requestAuthentication.toDemoEvidence(request.verifierMetadata),
-                    previewHandle = WalletDemoPresentationPreviewHandle(previewHandle.value),
+                    previewHandle = WalletDemoPresentationPreviewHandle(previewHandle.value, previewHandle.historyEntryId),
                     verifierMetadata = request.verifierMetadata?.toDemoMetadata(),
                     clientId = request.clientId,
                     responseUri = request.responseUri,
@@ -565,7 +572,7 @@ private fun PresentationRequestAuthentication.toDemoEvidence(metadata: VerifierM
 
 private fun PresentationPreview.toDemoPreview(): WalletDemoPresentationPreview =
     WalletDemoPresentationPreview(
-        previewHandle = WalletDemoPresentationPreviewHandle(previewHandle.value),
+        previewHandle = WalletDemoPresentationPreviewHandle(previewHandle.value, previewHandle.historyEntryId),
         requiresPaymentConsent = request.transactionData.any { it.type == "urn:eudi:sca:payment:1" } && credentialOptions.any { it.credential.format == "dc+sd-jwt" },
         requestEvidence = request.requestAuthentication.toDemoEvidence(request.verifierMetadata),
         verifierMetadata = request.verifierMetadata?.toDemoMetadata(),

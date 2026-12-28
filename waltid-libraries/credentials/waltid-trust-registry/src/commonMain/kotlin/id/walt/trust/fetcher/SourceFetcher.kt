@@ -1,6 +1,18 @@
 package id.walt.trust.fetcher
 
+import io.ktor.client.HttpClient
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.Url
+import io.ktor.http.charset
+import io.ktor.http.contentLength
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import io.ktor.utils.io.charsets.Charsets
+import io.ktor.utils.io.charsets.decode
+import io.ktor.utils.io.readBuffer
 
 /**
  * Configuration for URL validation to prevent SSRF attacks.
@@ -36,8 +48,23 @@ data class FetcherSecurityConfig(
     /**
      * Allowed URL schemes. Defaults to HTTPS and HTTP for trust lists.
      */
-    val allowedSchemes: Set<String> = setOf("https", "http")
-)
+    val allowedSchemes: Set<String> = setOf("https", "http"),
+
+    /**
+     * The largest response body accepted, in bytes after any transfer decoding. A larger one fails the fetch before it
+     * is read in full, also when the response does not declare its size.
+     */
+    val maxResponseBytes: Long = DEFAULT_MAX_RESPONSE_BYTES
+) {
+    init {
+        require(maxResponseBytes in 1..<Int.MAX_VALUE) { "maxResponseBytes must be between 1 and ${Int.MAX_VALUE - 1}" }
+    }
+
+    companion object {
+        /** 16 MiB. A caller that fetches a larger list passes a higher [maxResponseBytes]. */
+        const val DEFAULT_MAX_RESPONSE_BYTES: Long = 16L * 1024 * 1024
+    }
+}
 
 data class FetchResult(
     val success: Boolean,
@@ -75,7 +102,7 @@ internal object SourceFetcherCommon {
         val parsedUrl = try {
             Url(url)
         } catch (e: Exception) {
-            return null to "Invalid URL format: ${e.message}"
+            return null to "Invalid URL format: ${errorText(e)}"
         }
 
         val scheme = parsedUrl.protocol.name.lowercase()
@@ -94,6 +121,48 @@ internal object SourceFetcherCommon {
         }
 
         return BasicValidatedUrl(parsedUrl = parsedUrl, normalizedHost = host) to null
+    }
+
+    /**
+     * GETs [url] with [client] and reads at most [FetcherSecurityConfig.maxResponseBytes] of the body, streaming it so
+     * that a larger one is never buffered whole. Exceptions are left to the platform caller.
+     */
+    suspend fun get(client: HttpClient, url: Url, config: FetcherSecurityConfig): FetchResult =
+        client.prepareGet(url).execute { response ->
+            if (!response.status.isSuccess()) {
+                return@execute FetchResult(
+                    success = false,
+                    statusCode = response.status.value,
+                    error = "HTTP ${response.status.value}: ${response.status.description}"
+                )
+            }
+            val content = response.readTextAtMost(config.maxResponseBytes)
+                ?: return@execute FetchResult(
+                    success = false,
+                    statusCode = response.status.value,
+                    error = "Response exceeds the maximum size of ${config.maxResponseBytes} bytes"
+                )
+            FetchResult(
+                success = true,
+                content = content,
+                contentType = response.contentType()?.toString(),
+                statusCode = response.status.value
+            )
+        }
+
+    /** The text of an exception, for a [FetchResult] error: Ktor and HTTP engines can quote the requested URL. */
+    fun errorText(e: Throwable): String = SourceUrlRedaction.redactUrlsIn(e.message ?: e::class.simpleName ?: "Unknown error")
+
+    /** The body decoded as [bodyAsText] would, or null when it has more than [maxBytes] bytes. */
+    private suspend fun HttpResponse.readTextAtMost(maxBytes: Long): String? {
+        val declared = contentLength()
+        if (declared != null && declared > maxBytes) return null
+        val body = bodyAsChannel().readBuffer(maxBytes + 1)
+        if (body.size > maxBytes) {
+            body.clear()
+            return null
+        }
+        return (charset() ?: Charsets.UTF_8).newDecoder().decode(body)
     }
 }
 

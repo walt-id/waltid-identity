@@ -12,13 +12,23 @@ import kotlinx.serialization.json.Json
  * To replace a transaction profile, supply a new section with one entry for its type.
  *
  * @constructor Captures trust collections, client metadata and profiles. Register each nonblank type once.
- * Custom schemas are compiled here, before opening storage. The default rejects transactions and trusts no payment issuers.
+ * Static schemas are compiled here; lazily loaded schemas are compiled before reviewing a transaction. The default rejects transactions and trusts no payment issuers.
  */
 public class PresentationConfiguration(
     verifierTrust: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
     transactionDataProfiles: List<TransactionDataProfile> = emptyList(),
     paymentCredentialIssuers: List<PaymentCredentialIssuer> = emptyList(),
+    /** Optional profile source, called only for a transaction request. Failures can be retried. */
+    public val transactionDataProfilesLoader: (suspend () -> List<TransactionDataProfile>)? = null,
 ) {
+    /** Preserve the existing constructor and Kotlin default-argument entry point. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        verifierTrust: ClientIdTrustConfiguration = ClientIdTrustConfiguration(),
+        transactionDataProfiles: List<TransactionDataProfile> = emptyList(),
+        paymentCredentialIssuers: List<PaymentCredentialIssuer> = emptyList(),
+    ) : this(verifierTrust, transactionDataProfiles, paymentCredentialIssuers, null)
+
     /** Wallet-owned client metadata and the host's verifier trust sources. */
     public val verifierTrust: ClientIdTrustConfiguration
         get() = capturedTrust.copy(

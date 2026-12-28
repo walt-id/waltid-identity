@@ -83,7 +83,8 @@ class X509CertificateSignatureValidator(
         signatureAlreadyVerified: Boolean
     ) {
 
-        if (issuerCertificate.data.subjectDn == certificate.data.subjectDn) {
+        if (issuerCertificate.data.subjectDn == certificate.data.subjectDn &&
+            issuerCertificate.data.subjectPublicKeyInfo.keyId == certificate.data.subjectPublicKeyInfo.keyId) {
             if (issuerCertificate.fingerprintSha256 != certificate.fingerprintSha256) {
                 context.addLogEntry(
                     ValidationResult.Severity.ERROR,
@@ -101,6 +102,7 @@ class X509CertificateSignatureValidator(
                     certificate
                 )
             ) {
+                if (context.isLeaf) context.verifiedLeafIssuer = issuerCertificate
                 context.addTrustedCertificate(certificate)
                 context.addLogEntry(
                     ValidationResult.Severity.INFO,

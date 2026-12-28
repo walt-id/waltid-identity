@@ -37,6 +37,8 @@ internal data class PersistedAuthorizationIssuance(
     val authorizationState: String? = null,
     val credentials: List<IssuanceCredentialSelectionDto>,
     val walletId: String? = null,
+    val authorizationServerIssuer: String? = null,
+    val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 @Serializable
@@ -110,6 +112,7 @@ internal data class StoredCredentialMetadataDto(
 @Serializable
 internal data class OfferUrlRequest(
     val offerUrl: String,
+    val includeAuthorizationServerIssuer: Boolean,
 )
 
 @Serializable
@@ -211,6 +214,7 @@ internal data class GenerateAuthorizationUrlRequestDto(
     val redirectUri: String,
     val usePkce: Boolean = true,
     val credentialConfigurationIds: List<String>,
+    @EncodeDefault(EncodeDefault.Mode.ALWAYS) val includeAuthorizationServerIssuer: Boolean = true,
 )
 
 @Serializable
@@ -221,6 +225,8 @@ internal data class GenerateAuthorizationUrlResultDto(
     val credentialConfigurationIds: List<String>,
     val credentialIssuerBaseUrl: String,
     val nonceEndpoint: String? = null,
+    val authorizationServerIssuer: String? = null,
+    val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 @Serializable
@@ -251,6 +257,8 @@ internal data class ResolveOfferDetailedResponseDto(
     val issuer: OfferIssuerMetadataDto,
     val offeredCredentials: List<OfferedCredentialMetadataDto> = emptyList(),
     val transactionCode: OfferTransactionCodeRequirementDto? = null,
+    val authorizationServerIssuer: String? = null,
+    val authorizationResponseIssParameterSupported: Boolean = false,
 )
 
 @Serializable

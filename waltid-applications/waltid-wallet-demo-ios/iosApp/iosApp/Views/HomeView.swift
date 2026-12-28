@@ -7,6 +7,9 @@ struct HomeView: View {
     @ObservedObject private var proximity: ProximityPresentationViewModel
     @State private var selectedCredentialDetailsID: String?
     @State private var showingSettings = false
+    @State private var showingHistory = false
+    @StateObject private var historyLocation = WalletHistoryLocation()
+    @State private var returnFocusToClock = 0
     @State private var showingScanner = false
     @State private var dismissingSettings = false
     @State private var credentialCards: [CredentialCardItem] = []
@@ -68,6 +71,16 @@ struct HomeView: View {
                 .interactiveDismissDisabled(!proximity.canClose)
                 .walletSheetSizing()
         }
+        .fullScreenCover(isPresented: $showingHistory, onDismiss: { returnFocusToClock += 1 }) {
+            if let scope = viewModel.historyNavigationScope, scope == historyLocation.route?.scope {
+                WalletHistoryView(viewModel: viewModel, location: historyLocation, close: closeHistory)
+            }
+        }
+        .task(id: viewModel.historyNavigationScope) {
+            guard let scope = viewModel.historyNavigationScope else { showingHistory = false; return }
+            if viewModel.externalFlow == nil { showingHistory = historyLocation.restore(scope: scope) }
+            else { closeHistory() }
+        }
         .fullScreenCover(isPresented: $showingSettings, onDismiss: { dismissingSettings = false }) {
             WalletNavigationContainer {
                 SettingsView(viewModel: viewModel)
@@ -84,8 +97,9 @@ struct HomeView: View {
         .onChange(of: viewModel.isReady) { ready in if !ready { showingSettings = false; showingScanner = false } }
         .onChange(of: NearbySheetSessionState(active: proximity.active, entryReady: proximity.hasEntryContent,
             closing: proximity.closing)) { _ in synchronizeNearbySheet() }
-        .onChange(of: viewModel.externalFlow) { flow in
-            if flow != nil && showingSettings {
+        .onChange(of: viewModel.externalFlow != nil || showingOnlineFlow) { needsHome in
+            if needsHome { closeHistory() }
+            if needsHome && showingSettings {
                 dismissingSettings = true
                 showingSettings = false
             }
@@ -146,10 +160,19 @@ struct HomeView: View {
 
     private var credentialsContent: some View {
         CredentialsTabView(viewModel: viewModel, selectedDetailsID: $selectedCredentialDetailsID, cards: credentialCards,
-            onOpenSettings: openSettings, onScan: { showingScanner = true }, onShareNearby: startNearbySharing,
+            onOpenSettings: openSettings, onOpenHistory: {
+                guard let scope = viewModel.historyNavigationScope else { return }
+                historyLocation.open(scope: scope)
+                showingHistory = true
+            }, historyFocusReturn: returnFocusToClock, onScan: { showingScanner = true }, onShareNearby: startNearbySharing,
             nearbyPreparing: nearbySheet.isPreparing, nearbyEnabled: !proximity.closing,
             statusNotices: canShowStatusNotice ? viewModel.walletStatusNotices : [])
             .accessibilityHidden(showingTaskSheet || nearbySheet.keepsHomeVisible)
+    }
+
+    private func closeHistory() {
+        historyLocation.clear()
+        showingHistory = false
     }
 
     private func returnHome() {
@@ -251,13 +274,21 @@ private struct NearbySheetSessionState: Equatable {
 
 /// Keep wallet-opening status visible after the key operation succeeds.
 private struct WalletSetupView: View {
+    @State private var importing = false
+    @State private var importSummary: String?
     @ObservedObject var viewModel: WalletViewModel
     @ObservedObject var model: WalletIdentityScreenModel
 
     var body: some View {
         if model.identity == nil {
             WalletIdentityView(biometricAvailability: viewModel.biometricSigningRecoveryAvailability,
-                biometricKind: viewModel.access.biometricKind, model: model)
+                biometricKind: viewModel.access.biometricKind, model: model,
+                importRow: WalletImportRow(summary: importSummary) { importing = true })
+                .sheet(isPresented: $importing) {
+                    NavigationView {
+                        WalletMigrationView(viewModel: viewModel, onRestored: { importSummary = $0 })
+                    }.navigationViewStyle(.stack)
+                }
         } else {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Your signing key is ready").font(.title2)

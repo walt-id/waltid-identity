@@ -2,6 +2,10 @@
 
 package id.waltid.openid4vp.wallet.presentation
 
+import kotlin.time.Duration.Companion.hours
+
+import kotlin.time.Clock
+
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto2.CryptoRuntime
@@ -260,7 +264,7 @@ class SelfIssuedIdTokenCrypto2Test {
                 if (actual != reviewed) throw ReviewChanged()
             }) {}
             assertFailsWith<ReviewChanged> {
-                withContext(guard) { SelfIssuedIdTokenBuilder.build(request, observed, did) }
+                withContext(guard) { withRegistrationValidity(Clock.System.now() + 1.hours) { SelfIssuedIdTokenBuilder.build(request, observed, did) } }
             }
             // The method can also disappear or become ambiguous while the holder is deciding.
             method = "#local"
@@ -269,7 +273,7 @@ class SelfIssuedIdTokenCrypto2Test {
                 throw ReviewChanged()
             }) {}
             assertFailsWith<ReviewChanged> {
-                withContext(missing) { SelfIssuedIdTokenBuilder.build(request, observed, did) }
+                withContext(missing) { withRegistrationValidity(Clock.System.now() + 1.hours) { SelfIssuedIdTokenBuilder.build(request, observed, did) } }
             }
             assertFalse(signed)
             assertEquals(3, resolutions)

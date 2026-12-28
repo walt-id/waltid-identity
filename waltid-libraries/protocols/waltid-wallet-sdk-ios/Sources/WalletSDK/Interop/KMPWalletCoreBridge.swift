@@ -108,14 +108,7 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
     }
 
     func startIssuance(request: IssuanceRequest) async throws -> IssuanceOfferReview {
-        let result = try await bridge.startIssuance(
-            request: WalletCore.IssuanceRequest(
-                offer: WalletCore.CredentialOfferInputUri(value: request.offer.absoluteString),
-                keyId: request.keyID,
-                did: request.did,
-                keyPolicy: request.keyPolicy.toKMPSigningIdentityPolicy()
-            )
-        )
+        let result = try await bridge.startIssuance(request: request.toKMP())
         let value = try Self.successValue(
             result,
             as: Waltid_openid4vc_walletWalletIssuanceOfferReview.self,
@@ -307,7 +300,10 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
     }
 
     func credential(id: String) async throws -> Credential? {
-        let result = try await bridge.credentialWithStatus(credentialId: id)
+        try await Self.decodeCredential(bridge.credentialWithStatus(credentialId: id))
+    }
+
+    static func decodeCredential(_ result: any WalletBridgeResult) throws -> Credential? {
         guard let value = try Self.successOptionalValue(result, operation: "read credential") else { return nil }
         guard let read = value as? WalletBridgeCredentialRead else {
             throw WalletError.internalFailure("Unexpected credential detail result")
@@ -529,7 +525,7 @@ final class KMPWalletCoreBridge: WalletCoreBridge, @unchecked Sendable {
         return try outcome.toSwiftIssuanceOutcome()
     }
 
-    private static func successAnyValue(
+    static func successAnyValue(
         _ result: any WalletBridgeResult,
         operation: String
     ) throws -> Any {

@@ -36,7 +36,10 @@ fun clearIssuer2TestEnvironment() {
     FeatureManager.preclear()
 }
 
-fun loadIssuer2ConfigFiles(baseUrlOverride: String? = KTOR_TEST_APPLICATION_BASE_URL) {
+fun loadIssuer2ConfigFiles(
+    baseUrlOverride: String? = KTOR_TEST_APPLICATION_BASE_URL,
+    profilesFile: Path? = null,
+) {
     clearIssuer2TestEnvironment()
     registerIssuer2ConfigDecoders()
     runBlocking { DidService.minimalInit() }
@@ -51,7 +54,8 @@ fun loadIssuer2ConfigFiles(baseUrlOverride: String? = KTOR_TEST_APPLICATION_BASE
                 ).readText())
                 path.toFile().deleteOnExit()
             }
-        } else configDir.resolve("$id.conf")
+        } else if (id == "issuer2-profiles" && profilesFile != null) profilesFile
+        else configDir.resolve("$id.conf")
         System.setProperty("config.file.$id", file.toString())
         ConfigManager.registerConfig(id, type)
     }
@@ -65,7 +69,7 @@ fun overrideIssuer2BaseUrl(baseUrl: String) {
         serviceConfig.copy(baseUrl = baseUrl)
 }
 
-private fun issuer2ConfigDir(): Path =
+fun issuer2ConfigDir(): Path =
     listOf(
         Path.of("config"),
         Path.of("waltid-services/waltid-issuer-api2/config"),

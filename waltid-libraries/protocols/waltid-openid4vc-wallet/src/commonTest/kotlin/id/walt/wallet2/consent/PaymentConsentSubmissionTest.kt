@@ -13,6 +13,7 @@ import id.walt.verifier.openid.models.openid.*
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.wallet2.data.*
 import id.walt.wallet2.handlers.*
+import id.walt.wallet2.history.*
 import id.walt.wallet2.stores.inmemory.*
 import id.waltid.openid4vp.wallet.presentation.ScaAuthenticationMethods
 import id.waltid.openid4vp.wallet.request.AuthenticatedClientFacts
@@ -37,6 +38,7 @@ class PaymentConsentSubmissionTest {
         var cancelAuthorization = false
         lateinit var wallet: Wallet
         val store = InMemoryCredentialStore()
+        val history = RecordingHistory()
         val policy = PaymentConsentPolicy(fixture.resolver, listOf("en"))
         val registry = TransactionDataTypeRegistry(setOf(TS12_PAYMENT_TYPE))
         val selections = listOf(PresentationCredentialSelection("ordinary", "ordinary"), PresentationCredentialSelection("payment", "payment"))
@@ -62,6 +64,7 @@ class PaymentConsentSubmissionTest {
                 put("vct", "$ISSUER/ordinary"); put("cnf", credential.credentialData.getValue("cnf"))
             })
             wallet = Wallet(id = "consent-${kotlin.random.Random.nextLong()}",
+                history = history,
                 keyStores = listOf(InMemoryKeyStore().also { it.addCrypto2Key(countingKey) }),
                 credentialStores = listOf(store.also { store ->
                     store.addCredential(StoredCredential("ordinary", ordinary))
@@ -88,8 +91,8 @@ class PaymentConsentSubmissionTest {
             assertEquals(setOf("ordinary", "payment"), preview.credentialOptions.map { it.queryId }.toSet())
             return SubmitDcApiPresentationRequest(preview.requestId, selections)
         }
-        suspend fun submit(request: SubmitDcApiPresentationRequest) = WalletPresentationHandler.submitDcApiPresentation(
-            wallet, request, transactionDataTypeRegistry = registry, scaAuthorizer = authorizer, paymentConsentPolicy = policy)
+        suspend fun submit(request: SubmitDcApiPresentationRequest, accepted: TransactionDataTypeRegistry = registry) = WalletPresentationHandler.submitDcApiPresentation(
+            wallet, request, transactionDataTypeRegistry = accepted, scaAuthorizer = authorizer, paymentConsentPolicy = policy)
         suspend fun prepare(request: SubmitDcApiPresentationRequest) = assertNotNull(
             WalletPresentationHandler.prepareDcApiPaymentConsent(wallet, request, policy))
         suspend fun urlRequest(authorization: AuthorizationRequest = authorization()): SubmitPresentationRequest {
@@ -97,11 +100,25 @@ class PaymentConsentSubmissionTest {
                 responseUri = "https://verifier.example/callback", responseMode = OpenID4VPResponseMode.DIRECT_POST)
             val handle = WalletPresentationHandler.rememberPreviewedAuthorizationRequest(wallet,
                 WalletPresentationHandler.PreviewedPresentation.Ready(Url("openid4vp://request"),
-                    ResolvedAuthorizationRequest.Plain(request, AuthenticatedClientFacts.redirectUriBound(request)), fixture.issuerKey.id.value))
+                    ResolvedAuthorizationRequest.Plain(request, AuthenticatedClientFacts.redirectUriBound(request)), fixture.issuerKey.id.value,
+                    transactionDataRegistry = registry))
             return SubmitPresentationRequest(handle, selections)
         }
-        suspend fun submit(request: SubmitPresentationRequest) = WalletPresentationHandler.submitPresentation(
-            wallet, request, transactionDataTypeRegistry = registry, scaAuthorizer = authorizer, paymentConsentPolicy = policy)
+        suspend fun submit(request: SubmitPresentationRequest, accepted: TransactionDataTypeRegistry = registry) = WalletPresentationHandler.submitPresentation(
+            wallet, request, transactionDataTypeRegistry = accepted, scaAuthorizer = authorizer, paymentConsentPolicy = policy)
+    }
+
+    @Test fun explicitSubmissionRegistryCannotRestorePreviewedTransactionTypes() = test {
+        for (accepted in listOf(TransactionDataTypeRegistry(emptySet()), TransactionDataTypeRegistry(setOf("other")))) {
+            val dc = dcRequest()
+            val consent = prepare(dc)
+            assertFails { submit(dc.copy(paymentConsentRevision = consent.revision), accepted) }
+            val url = urlRequest()
+            val urlConsent = assertNotNull(WalletPresentationHandler.preparePaymentConsent(wallet, url, policy))
+            assertFails { submit(url.copy(paymentConsentRevision = urlConsent.revision), accepted) }
+        }
+        assertEquals(0, signatures)
+        assertEquals(0, authorizations)
     }
 
     @Test fun bothConsentTransportsReuseTheSelectionSnapshotForAnAncestorRequest() = test {
@@ -138,6 +155,13 @@ class PaymentConsentSubmissionTest {
         val urlConsent = assertNotNull(WalletPresentationHandler.preparePaymentConsent(wallet, url, policy))
         assertEquals("Pay", urlConsent.payment.affirmativeAction)
         assertNotNull(submit(dc.copy(paymentConsentRevision = dcConsent.revision)))
+        val returnedToHost = history.events.values.single { it.facts.operation == "Digital Credentials API" }
+        assertEquals(HistoryOutcome.Prepared, returnedToHost.facts.outcome)
+        assertTrue(returnedToHost.facts.disclosed.isEmpty())
+        assertEquals(selections.map { it.credentialId }.toSet(), returnedToHost.links.credentialIds.toSet())
+        for (id in returnedToHost.links.credentialIds) assertTrue(returnedToHost.links.matches(wallet.findCredential(id)!!))
+        assertNull(returnedToHost.facts.relyingParty, "An OS origin is insufficient to establish a registered party")
+
         assertEquals(2, signatures)
         assertEquals(1, authorizations)
         assertTrue(fixture.requests.isEmpty())

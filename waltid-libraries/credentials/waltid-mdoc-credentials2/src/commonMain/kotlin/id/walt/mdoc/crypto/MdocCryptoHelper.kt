@@ -11,6 +11,7 @@ import id.walt.mdoc.objects.elements.DeviceNameSpaces
 import id.walt.mdoc.objects.handover.*
 import id.walt.mdoc.objects.sha256
 import id.walt.mdoc.verification.MdocVerificationContext
+import io.github.oshai.kotlinlogging.KotlinLogging
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.encodeToByteArray
 import org.kotlincrypto.hash.sha2.SHA256
@@ -22,6 +23,8 @@ import org.kotlincrypto.hash.sha2.SHA512
  */
 @OptIn(ExperimentalSerializationApi::class)
 object MdocCryptoHelper {
+
+    private val log = KotlinLogging.logger { }
 
     /** Retained for released OpenID handover callers; NFC needs engagement and reader key bytes. */
     fun reconstructSessionTranscript(handoverInfo: BaseHandoverInfo, handoverInfoBytes: ByteArray): SessionTranscript =
@@ -40,6 +43,7 @@ object MdocCryptoHelper {
             identifier = identifier,
             infoHash = infoHash,
         )
+        log.trace { "Reconstructed $identifier (bytes=${handoverInfoBytes.size})" }
         return SessionTranscript.forOpenId(handover)
     }
 
@@ -62,7 +66,6 @@ object MdocCryptoHelper {
         // You MUST pass the raw string you sent to the frontend here
         base64EncryptionInfo: String
     ): SessionTranscript {
-
         // 1. Prepare the structure to be hashed
         // The spec requires [Base64EncryptionInfo, SerializedOrigin]
         val handoverInfo = AnnexCDcapiHandoverInfo(
@@ -83,7 +86,7 @@ object MdocCryptoHelper {
             dcapiInfoHash = infoHash
         )
 
-        // 5. Return the SessionTranscript using your existing factory
+        log.trace { "Reconstructed Annex C handover (bytes=${dcapiInfoBytes.size})" }
         return SessionTranscript.forDcApi(handover)
     }
 
