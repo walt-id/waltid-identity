@@ -53,8 +53,11 @@ Only VERIFIED satisfies issuer trust, authentication and mandatory disclosure.
 Evaluate the value of each requested claim separately. A verified age claim can
 be false. Results distinguish issuer and authorized device data, missing fields
 and explicit document or field errors. UNTRUSTED disclosures must never grant
-access. INVALID suppresses claims and identifies the failed check. Revocation
-is unchecked. A terminal message without data or an empty successful response
+access. INVALID suppresses claims and identifies the failed check.
+`ReaderPolicies` selects the certificate profile, document validity and issuer
+jurisdiction checks and accepts additional policies, such as revocation. Results
+report every policy. INDETERMINATE means an enabled policy could not decide and
+must never grant access. The engine makes no network requests itself. A terminal message without data or an empty successful response
 indicates no disclosure and is represented by DECLINED.
 
 The separate MdocProximityVerifier entry point checks already decrypted

@@ -31,6 +31,7 @@ class MdocReaderProtocolEngine(
     request: List<ReaderDocumentRequest>,
     issuerRoots: List<ByteArray>,
     private val identity: ReaderIdentity? = null,
+    private val policies: ReaderPolicies = ReaderPolicies(),
 ) {
     private val limits = MdocProximityLimits()
     private val timeouts = MdocProximityTimeouts()
@@ -123,7 +124,7 @@ class MdocReaderProtocolEngine(
                 progress(ReaderProgress.AWAITING_RESPONSE)
                 val response = receive(connection, cipher) ?: return ReaderResult(ReaderVerdict.DECLINED, emptyList())
                 progress(ReaderProgress.VERIFYING)
-                return verifyReaderResponse(response, documents, transcript, key, anchors)
+                return verifyReaderResponse(response, documents, transcript, key, anchors, policies)
             } finally {
                 withContext(NonCancellable) { cipher.close() }
             }

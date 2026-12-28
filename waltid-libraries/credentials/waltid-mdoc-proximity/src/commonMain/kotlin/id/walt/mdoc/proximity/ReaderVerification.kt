@@ -16,6 +16,7 @@ import id.walt.mdoc.crypto.MdocCrypto
 import id.walt.mdoc.crypto.MdocCryptoHelper
 import id.walt.mdoc.objects.SessionTranscript
 import id.walt.mdoc.objects.document.Document
+import id.walt.mdoc.objects.mso.MobileSecurityObject
 import id.walt.mdoc.objects.edition2.deviceretrieval.DeviceResponse
 import id.walt.mdoc.verification.*
 import kotlinx.coroutines.CancellationException
@@ -33,6 +34,7 @@ internal suspend fun verifyReaderResponse(
     transcript: SessionTranscript,
     readerKey: Key,
     roots: List<X509Certificate>,
+    policies: ReaderPolicies = ReaderPolicies(),
 ): ReaderResult {
     val invalid = ReaderResult(ReaderVerdict.INVALID, emptyList(), "response")
     val presented = response.documents.orEmpty()
@@ -42,15 +44,18 @@ internal suspend fun verifyReaderResponse(
     val now = Clock.System.now()
     val (current, inactive) = roots.partition { now in it.data.validity.notBefore..it.data.validity.notAfter }
     var incomplete = false
+    val policyResults = mutableListOf<ReaderPolicyResult>()
+    val accepted = mutableListOf<Pair<Document, X509Certificate?>>()
     val results = try {
-        requests.map { request ->
+        val evaluated = requests.map { request ->
             val supplied = presented.singleOrNull { it.docType == request.docType }
             // The shared verifier consumes conventional Document. Embedded signed byte strings
             // retain their original encoding across the edition-2 envelope conversion.
             val document = supplied?.let {
                 coseCompliantCbor.decodeFromByteArray<Document>(coseCompliantCbor.encodeToByteArray(it))
             }
-            val proof = document?.let { authenticate(it, transcript, readerKey, current, inactive) }
+            val proof = document?.let { authenticate(it, transcript, readerKey, current, inactive, policies, policyResults) }
+            if (document != null) accepted += document to proof?.root
             val disclosed = document?.disclosures().orEmpty()
             val requestedAges = request.docType == MDL_TYPE && request.elements.any { mdlAgeThreshold(it.namespace, it.name) != null }
             val ageProofs = if (requestedAges) verifiedAgeProofs(disclosed.values) else emptyList()
@@ -67,23 +72,27 @@ internal suspend fun verifyReaderResponse(
                 if (field.required && value == null) incomplete = true
                 value ?: ReaderElementResult(field.namespace, field.name, if (refused) "refused" else "missing", null)
             }
-            ReaderDocumentResult(request.docType, proof?.trusted == true, proof?.method.orEmpty(), elements)
+            ReaderDocumentResult(request.docType, proof?.root != null, proof?.method.orEmpty(), elements)
         }
+        // These policies can use the network. Run them only once all local checks have passed.
+        policies.runAdditional(accepted, policyResults)
+        evaluated
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: InvalidProof) {
-        return invalid.copy(failedCheck = failure.check)
+        return invalid.copy(failedCheck = failure.check, policies = policyResults.toList())
     } catch (_: Exception) {
         // Never expose partially verified claims if any document fails authentication.
-        return invalid.copy(failedCheck = "disclosure")
+        return invalid.copy(failedCheck = "disclosure", policies = policyResults.toList())
     }
     val verdict = when {
         presented.isEmpty() -> ReaderVerdict.DECLINED
         results.any { it.authentication.isNotEmpty() && !it.trusted } -> ReaderVerdict.UNTRUSTED
+        policyResults.any { it.outcome == ReaderPolicyOutcome.UNAVAILABLE } -> ReaderVerdict.INDETERMINATE
         incomplete -> ReaderVerdict.INCOMPLETE
         else -> ReaderVerdict.VERIFIED
     }
-    return ReaderResult(verdict, results)
+    return ReaderResult(verdict, results, policies = policyResults.toList())
 }
 
 private data class AgeProof(val threshold: Int, val value: Boolean, val field: ReaderElementResult)
@@ -108,22 +117,19 @@ private fun List<AgeProof>.answer(request: ReaderElementRequest, threshold: Int)
     return ReaderElementResult(request.namespace, request.name, "issuer", proof.field.valueCbor, proof.field.name, proof.value)
 }
 
-private class InvalidProof(val check: String) : Exception()
+private class InvalidProof(val check: String, val detail: String? = null) : Exception()
 
 private inline fun <T> checked(name: String, block: () -> T): T = try {
     block()
 } catch (cancelled: CancellationException) {
     throw cancelled
-} catch (failure: DocumentSignerCertificateException) {
-    val profile = failure.checks.filter { it.startsWith("iso-document-signer.") }
-    throw InvalidProof(if (profile.isEmpty()) name else profile.joinToString(", "))
 } catch (failure: Throwable) {
     // Native ASN.1 decoding can throw a direct Throwable. Preserve runtime errors.
     if (failure is Error) throw failure
-    throw InvalidProof(name)
+    throw InvalidProof(name, (failure as? DocumentSignerCertificateException)?.checks?.joinToString(", "))
 }
 
-private data class Proof(val method: String, val trusted: Boolean)
+private class Proof(val method: String, val root: X509Certificate?)
 
 private suspend fun authenticate(
     document: Document,
@@ -131,10 +137,11 @@ private suspend fun authenticate(
     readerKey: Key,
     current: List<X509Certificate>,
     inactive: List<X509Certificate>,
+    policies: ReaderPolicies,
+    policyResults: MutableList<ReaderPolicyResult>,
 ): Proof {
     val chain = checked("issuer_authentication") {
         val supplied = verifyIssuerAuthentication(document).certificateChain
-        verifyMdocCertificateProfile(document, MdocCertificateProfile.ISO_18013_5)
         // Verify links within the supplied chain even when the issuer is unknown.
         // Only the independent anchor check below can establish trust.
         if (supplied.size > 1) {
@@ -143,7 +150,10 @@ private suspend fun authenticate(
         supplied
     }
     val mso = document.issuerSigned.decodeMobileSecurityObject()
-    checked("mso_validity") { MdocVerifier.verifyMso(mso) }
+    checked("mso") {
+        mso.precheck()
+        require(MdocCrypto.isSupportedDigest(mso.digestAlgorithm))
+    }
     checked("issuer_digests") { verifyIssuerSignedItemDigests(document, mso) }
     checked("device_authorization") { MdocVerifier.verifyDeviceKeyAuthorization(document, mso) }
     val signed = requireNotNull(document.deviceSigned)
@@ -181,23 +191,81 @@ private suspend fun authenticate(
 
     val matched = anchor(current)
     if (matched == null && anchor(inactive) != null) throw InvalidProof("issuer_authentication")
-    checked("issuer_jurisdiction") {
-        val signer = chain.first().jurisdiction()
-        val authority = matched ?: chain.last().takeIf { chain.size > 1 }
-        authority?.jurisdiction()?.let {
-            require(it.country == signer.country && (it.state == null || it.state == signer.state))
+    policies.runLocal(document, mso, chain, matched, policyResults)
+    return Proof(method, matched)
+}
+
+/** Report every local policy, then reject the document if any of them failed. */
+private suspend fun ReaderPolicies.runLocal(
+    document: Document,
+    mso: MobileSecurityObject,
+    chain: List<X509Certificate>,
+    matched: X509Certificate?,
+    results: MutableList<ReaderPolicyResult>,
+) {
+    var failed: String? = null
+    suspend fun run(id: String, check: String, enabled: Boolean, block: suspend () -> Boolean) {
+        val (outcome, detail) = if (!enabled) ReaderPolicyOutcome.SKIPPED to "disabled" else try {
+            checked(check) { if (block()) ReaderPolicyOutcome.PASSED else ReaderPolicyOutcome.NOT_APPLICABLE } to null
+        } catch (failure: InvalidProof) {
+            if (failed == null) failed = failure.check
+            ReaderPolicyOutcome.FAILED to failure.detail
         }
-        if (document.docType != MDL_TYPE) return@checked
-        document.issuerSigned.namespaces?.get(MDL_NAMESPACE)?.entries.orEmpty().forEach { item ->
-            when (item.value.elementIdentifier) {
-                "issuing_country" -> require((item.value.elementValue as? CborString)?.value == signer.country)
-                "issuing_jurisdiction" -> if (signer.state != null) {
-                    require((item.value.elementValue as? CborString)?.value == signer.state)
-                }
+        results += ReaderPolicyResult(document.docType, id, outcome, detail)
+    }
+    run(ReaderPolicies.CERTIFICATE_PROFILE, "certificate_profile", certificateProfile) {
+        verifyMdocCertificateProfile(document) != null
+    }
+    run(ReaderPolicies.DOCUMENT_VALIDITY, "mso_validity", documentValidity) {
+        MdocVerifier.verifyMso(mso)
+        true
+    }
+    run(ReaderPolicies.ISSUER_JURISDICTION, "issuer_jurisdiction", issuerJurisdiction) {
+        verifyJurisdiction(document, chain, matched)
+        true
+    }
+    failed?.let { throw InvalidProof(it) }
+}
+
+private suspend fun ReaderPolicies.runAdditional(
+    documents: List<Pair<Document, X509Certificate?>>,
+    results: MutableList<ReaderPolicyResult>,
+) {
+    var failed: String? = null
+    val trusted = documents.all { (_, root) -> root != null }
+    for ((document, root) in documents) for (policy in additional) {
+        val decision = if (!trusted || root == null) {
+            // Never follow references chosen by an issuer the application does not trust.
+            ReaderDocumentPolicy.Decision(ReaderPolicyOutcome.SKIPPED, "issuer_not_trusted")
+        } else try {
+            policy.verify(document, root)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Throwable) {
+            if (failure is Error) throw failure
+            ReaderDocumentPolicy.Decision(ReaderPolicyOutcome.UNAVAILABLE, "error")
+        }
+        if (decision.outcome == ReaderPolicyOutcome.FAILED && failed == null) failed = policy.id
+        results += ReaderPolicyResult(document.docType, policy.id, decision.outcome, decision.detail)
+    }
+    failed?.let { throw InvalidProof(it) }
+}
+
+private fun verifyJurisdiction(document: Document, chain: List<X509Certificate>, matched: X509Certificate?) {
+    val signer = chain.first().jurisdiction()
+    val authority = matched ?: chain.last().takeIf { chain.size > 1 }
+    authority?.jurisdiction()?.let {
+        require(it.country == signer.country && (it.state == null || it.state == signer.state))
+    }
+    if (document.docType != MDL_TYPE) return
+    document.issuerSigned.namespaces?.get(MDL_NAMESPACE)?.entries.orEmpty().forEach { item ->
+        when (item.value.elementIdentifier) {
+            "issuing_country" -> require((item.value.elementValue as? CborString)?.value == signer.country)
+            "issuing_jurisdiction" -> if (signer.state != null) {
+                require((item.value.elementValue as? CborString)?.value == signer.state)
             }
         }
     }
-    return Proof(method, matched != null)
 }
 
 private data class Jurisdiction(val country: String, val state: String?)

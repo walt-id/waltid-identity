@@ -39,15 +39,21 @@ class ReaderIdentity(chain: List<ByteArray>, internal val sign: suspend (ByteArr
 }
 
 enum class ReaderProgress { SENDING_REQUEST, AWAITING_RESPONSE, VERIFYING, CLOSING }
-enum class ReaderVerdict { VERIFIED, UNTRUSTED, INVALID, INCOMPLETE, DECLINED }
 
-/** Offline verification against caller-supplied roots. Revocation is always unchecked. */
+/** [INDETERMINATE] means an enabled policy could not reach a decision, so the presentation is not accepted. */
+enum class ReaderVerdict { VERIFIED, UNTRUSTED, INVALID, INCOMPLETE, DECLINED, INDETERMINATE }
+
+/** Verification against caller-supplied roots. [policies] covers each presented document, including rejected ones. */
 data class ReaderResult(
     val verdict: ReaderVerdict,
     val documents: List<ReaderDocumentResult>,
     val failedCheck: String? = null,
+    val policies: List<ReaderPolicyResult> = emptyList(),
 ) {
-    val revocationChecked: Boolean get() = false
+    /** True only when the issuer's status information was read for every presented document. */
+    val revocationChecked: Boolean get() = policies.filter { it.policy == ReaderPolicies.CREDENTIAL_STATUS }.let { checks ->
+        checks.isNotEmpty() && checks.all { it.outcome == ReaderPolicyOutcome.PASSED || it.outcome == ReaderPolicyOutcome.FAILED }
+    }
 }
 
 data class ReaderDocumentResult(
