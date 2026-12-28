@@ -114,6 +114,27 @@ for (const scenario of catalogue.states.filter(state => state.state === 'credent
   });
 }
 
+test('registration explains weekly deletion only for the hosted demo API', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.route('/', async route => {
+    const response = await route.fetch();
+    const body = (await response.text()).replace('__WALLET_API2_BASE_URL__', 'https://wallet2.demo.walt.id');
+    await route.fulfill({ response, body });
+  });
+  await page.goto('/');
+  const register = page.getByRole('button', { name: 'Create account', exact: true });
+  const reset = page.getByText(/All demo accounts and wallet data are deleted every Monday at 02:00 UTC/);
+  await expect(register).toBeVisible();
+  await expect(page.getByText(/Use fictitious credentials when registering. Do not store any personal data/)).toBeInViewport({ ratio: 1 });
+  await expect(reset).toBeInViewport({ ratio: 1 });
+  await expect(register).toBeInViewport({ ratio: 1 });
+
+  await page.evaluate(() => localStorage.setItem('waltid.wallet2.baseUrl', location.origin));
+  await page.reload();
+  await expect(register).toBeVisible();
+  await expect(reset).toHaveCount(0);
+});
+
 test('immediate registration failure restores editable controls and retry', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('waltid.wallet2.baseUrl', location.origin));
   const submitted = [];

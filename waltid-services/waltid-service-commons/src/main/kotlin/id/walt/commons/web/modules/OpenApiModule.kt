@@ -22,6 +22,7 @@ import io.github.smiley4.schemakenerator.serialization.data.InitialSerialDescrip
 import io.github.smiley4.schemakenerator.swagger.SwaggerSteps.RequiredHandling
 import io.github.smiley4.schemakenerator.swagger.generator.SwaggerSchemaGenerationModule
 import io.klogging.noCoLogger
+import io.ktor.http.HttpMethod
 import io.ktor.server.application.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -94,6 +95,9 @@ object OpenApiModule {
                 url = "/"
                 description = "Development Server"
             }
+
+            // Ktor registers an OPTIONS route for each route-level CORS policy. They are not API operations.
+            pathFilter = { method, _ -> method != HttpMethod.Options }
 
             OpenApiConfig.custom?.invoke(this)
 

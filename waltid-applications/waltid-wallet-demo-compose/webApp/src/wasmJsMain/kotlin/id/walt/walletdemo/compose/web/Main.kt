@@ -37,6 +37,7 @@ import id.walt.walletdemo.compose.logic.walletapi2.WalletApi2Session
 import id.walt.walletdemo.compose.logic.walletapi2.createWalletApi2DemoWallet
 import id.walt.walletdemo.compose.logic.walletapi2.establishWalletApi2Session
 import id.walt.walletdemo.compose.logic.walletapi2.refreshWalletTargets
+import id.walt.walletdemo.compose.logic.walletapi2.walletApi2BaseUrl
 import id.walt.walletdemo.compose.logic.walletapi2.walletApiKind
 import id.walt.walletdemo.compose.logic.walletapi2.webIssuanceRedirectUri
 import id.walt.walletdemo.compose.ui.WalletDemoApp
@@ -111,6 +112,7 @@ private fun WebWalletRoot(branding: WalletDemoBranding) {
             isBusy = isBusy,
             error = error,
             allowRegister = kind.canRegister,
+            isHostedDemo = walletApi2BaseUrl() == "https://wallet2.demo.walt.id",
             onLogin = { email, password -> authenticate(email, password, register = false) },
             onRegister = { email, password -> authenticate(email, password, register = true) },
         )

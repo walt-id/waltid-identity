@@ -154,7 +154,13 @@ internal class WalletVisualScenarios(
             platformTheme {
                 WalletDemoTheme {
                     Surface(modifier = Modifier.fillMaxSize()) {
-                        CompositionLocalProvider(LocalCredentialStatusUi provides statusContext, content = body)
+                        CompositionLocalProvider(LocalCredentialStatusUi provides statusContext,
+                            LocalWalletMigration provides { onRestored, close ->
+                                MigrationMenuLayout(onRestored != null, close, false) {
+                                    WalletMigrationMenu(onRestored != null, true, {}, {})
+                                }
+                            },
+                            content = body)
                     }
                 }
             }
@@ -426,7 +432,7 @@ internal class WalletVisualScenarios(
         val preset = WalletDemoProviderDescriptor("Demo Wallet Provider", "https://provider.example", "org.demo.wallet-provider")
         content {
             id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen(WalletVisualFixtures.keySetup, null,
-                { _, _ -> }, {}, {}, {}, providerSetup = WalletDemoProviderSetup(preset))
+                { _, _ -> }, {}, {}, {}, migration = { _, _ -> }, providerSetup = WalletDemoProviderSetup(preset))
         }
         onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).assertTextContains("No Wallet Provider")
         onNodeWithTag("wallet.keySetupEdit.Provider").performClick()
@@ -439,6 +445,7 @@ internal class WalletVisualScenarios(
         capture("onboarding.wallet_provider")
         onNodeWithTag("wallet.provider.continue").performClick()
         onNodeWithTag("wallet.keySetupEdit.Provider").performScrollToContent(this).assertTextContains(preset.displayName)
+        onNodeWithTag("wallet.onboardingImport").assertHasClickAction()
         capture("onboarding.wallet_provider.summary")
         onNodeWithTag("wallet.keySetupEdit.Provider").performClick()
         onNodeWithTag("wallet.provider.add").performScrollToContent(this).performClick()
@@ -597,16 +604,21 @@ internal class WalletVisualScenarios(
                 onChoose = { _, _ -> }, onResume = {}, onCancel = {}, onRefresh = {},
                 biometricAvailability = if (unavailable) DemoBiometricAvailability.Unavailable else DemoBiometricAvailability.Available,
                 biometricKind = unavailableBiometric,
-                providerSetup = WalletDemoProviderSetup(null))
+                migration = { _, _ -> }, providerSetup = WalletDemoProviderSetup(null))
         }
         if (page != "summary" && !unavailable) {
             onNodeWithTag("wallet.keySetupEdit.${page.replaceFirstChar { it.uppercase() }}").performClick()
             onNodeWithText("Done").assertIsDisplayed()
+            onNodeWithTag("wallet.onboardingImport").assertDoesNotExist()
         } else {
             onNodeWithText("Create signing key").assertIsDisplayed()
             onNodeWithTag("wallet.keySetupEdit.Recovery").assertIsDisplayed()
             onNodeWithTag("wallet.keySetupEdit.Storage").assertIsDisplayed()
             onNodeWithTag("wallet.keySetupEdit.Approval").assertIsDisplayed()
+            val providerRow = onNodeWithTag("wallet.keySetupEdit.Provider").assertIsDisplayed()
+            val importRow = onNodeWithTag("wallet.onboardingImport").assertHasClickAction()
+            val gap = importRow.getUnclippedBoundsInRoot().top - providerRow.getUnclippedBoundsInRoot().bottom
+            assertTrue(gap in 0.dp..2.dp, "Only the row divider should separate provider and import")
         }
         if (unavailable) {
             onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()
@@ -677,6 +689,11 @@ internal class WalletVisualScenarios(
         onNodeWithTag(WalletUiTestTags.SettingsSigningKey).assertIsDisplayed()
         if (!supportsPickerReviewOverride) onNodeWithTag(WalletUiTestTags.SettingsDigitalCredentialsApi).assertDoesNotExist()
         when (destination) {
+            "migration" -> {
+                onNodeWithTag("wallet.settingsMigration").performClick()
+                onNodeWithTag("wallet.migrationExport").assertIsDisplayed().assertIsEnabled()
+                onNodeWithTag("wallet.migrationImport").assertIsDisplayed().assertIsEnabled()
+            }
             "credential_status", "credential_status_help" -> {
                 onNodeWithTag("settings-credential-status").performClick()
                 if (destination == "credential_status_help") onNodeWithTag("settings-credential-status-how").performClick()

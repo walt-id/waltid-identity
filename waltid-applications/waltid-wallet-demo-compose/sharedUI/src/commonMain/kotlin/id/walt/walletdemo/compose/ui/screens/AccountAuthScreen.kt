@@ -48,6 +48,7 @@ fun AccountAuthScreen(
     onLogin: (email: String, password: String) -> Unit,
     onRegister: (email: String, password: String) -> Unit,
     allowRegister: Boolean = true,
+    isHostedDemo: Boolean = false,
 ) {
     val branding = LocalWalletDemoBranding.current
     val emailLabel = stringResource(Res.string.account_email)
@@ -74,6 +75,17 @@ fun AccountAuthScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (allowRegister && isHostedDemo) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(Res.string.account_demo_usage), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(Res.string.account_demo_reset), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = email,
                     onValueChange = { email = it },

@@ -43,7 +43,7 @@ internal class DnStringParser(val dnString: String) {
 
     private fun readAttributeName(): String {
         val result = attributeNameRegex.find(dnString, cursor)
-        require(result != null) { "Invalid DN String: '${dnString}'" }
+        require(result != null && result.range.first == cursor) { "Invalid DN String: '${dnString}'" }
         cursor += result.value.length
         return result.value
     }
@@ -127,7 +127,7 @@ internal class DnStringParser(val dnString: String) {
 
     companion object {
         val whitespaceRegex = Regex("\\s+", RegexOption.MULTILINE)
-        val attributeNameRegex = Regex("[a-z][a-z0-9\\-]*", RegexOption.IGNORE_CASE)
+        val attributeNameRegex = Regex("[a-z][a-z0-9\\-]*|[0-9]+(?:\\.[0-9]+)+", RegexOption.IGNORE_CASE)
         private val unquotedAttributeValueEndRegex = "(?<!\\\\)[,+]".toRegex()
     }
 }

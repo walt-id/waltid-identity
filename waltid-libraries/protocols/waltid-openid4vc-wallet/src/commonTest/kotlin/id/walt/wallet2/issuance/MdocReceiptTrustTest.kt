@@ -62,5 +62,6 @@ class MdocReceiptTrustTest {
             assertFailsWith<IssuerNotTrustedException> { trust.verify(issuer, credential) }
         }
         assertEquals(accepted, trust.permitsRegistration(stored))
+        assertEquals(accepted, trust.authenticatesOrigin(issuer, stored))
     }
 }

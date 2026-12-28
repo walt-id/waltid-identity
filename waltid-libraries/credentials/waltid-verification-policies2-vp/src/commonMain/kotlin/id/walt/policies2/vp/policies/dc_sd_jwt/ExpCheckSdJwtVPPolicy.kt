@@ -57,7 +57,7 @@ class ExpCheckSdJwtVPPolicy(
         presentationRequire(now <= exp + clockSkewSeconds.seconds, DcSdJwtPresentationValidationError.SD_JWT_EXPIRED) {
             "SD-JWT credential is expired: exp=$expSeconds, now=${now.epochSeconds}, skew=${clockSkewSeconds}s"
         }
-        log.trace { "SD-JWT exp=$expSeconds is valid (now=${now.epochSeconds}, skew=${clockSkewSeconds}s)" }
+        log.trace { "SD-JWT exp check passed" }
         return success()
     }
 }

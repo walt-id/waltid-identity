@@ -82,7 +82,7 @@ object Verifier2RequestUriPostHandler {
 
         log.debug {
             "Request URI POST for session ${verificationSession.id}: " +
-                    "wallet_nonce=${walletNonce?.take(16)}, wallet_metadata=${walletMetadataJson?.take(50)}"
+                    "hasWalletNonce=${walletNonce != null}, hasWalletMetadata=${walletMetadataJson != null}"
         }
 
         val isSigned = verificationSession.requestMode == Verification2Session.RequestMode.REQUEST_URI_SIGNED

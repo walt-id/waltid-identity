@@ -432,6 +432,36 @@ class X509CertificateSameSubjectDnIssuersTest {
     }
 
     @Test
+    fun reportsTheVerifiedDirectIssuerOnlyAfterSuccessfulValidation() = runTest {
+        val ca = newCa("issuer-evidence-root")
+        val intermediate = issueIntermediate(ca, "issuer-evidence-intermediate")
+        val trust = InMemoryTrustStore(listOf(ca.cert))
+        val directLeaf = issueLeaf(ca)
+        val chainedLeaf = issueLeafUnder(intermediate)
+        val verified = mutableListOf<X509Certificate>()
+
+        assertTrue(validateWithIssuer(listOf(directLeaf), trust, verified::add).valid)
+        assertEquals(ca.cert.encodedDer, verified.single().encodedDer)
+        verified.clear()
+
+        assertTrue(validateWithIssuer(listOf(chainedLeaf, intermediate.cert), trust, verified::add).valid)
+        assertEquals(intermediate.cert.encodedDer, verified.single().encodedDer)
+        verified.clear()
+
+        val foreignLeaf = issueLeaf(newCa("other-evidence-root", dn = "CN=Other root"))
+        assertFalse(validateWithIssuer(listOf(foreignLeaf), trust, verified::add).valid)
+        assertTrue(verified.isEmpty())
+    }
+
+    private suspend fun validateWithIssuer(
+        chain: List<X509Certificate>,
+        trust: InMemoryTrustStore,
+        onIssuer: (X509Certificate) -> Unit,
+    ): ValidationResult = tool.services.certificateChainValidator.validateWithLeafIssuer(
+        tool.services.cryptoRuntime, chain, trust, onIssuer,
+    )
+
+    @Test
     fun rolloverBetweenKeyTypesSelectsTheCaByItsKey() = runTest {
         // An RSA CA rolled over to an EC CA (or the other way round) with the same subject DN: verifying the
         // signature against the candidate of the other key type must count as "does not verify", not throw.
@@ -451,10 +481,16 @@ class X509CertificateSameSubjectDnIssuersTest {
             subjectPublicKey(rsaLeafKey)
         }
 
-        assertTrue(tool.validateCertificateChain(listOf(leafOfRsaCa), trust).valid)
-        assertTrue(tool.validateCertificateChain(listOf(issueLeaf(ecCa)), trust).valid)
-        // ... and without the AKI/SKI preference to rely on
-        assertTrue(tool.validateCertificateChain(listOf(issueLeafWithoutAki(ecCa)), trust).valid)
+        val cases = listOf(
+            leafOfRsaCa to rsaCa.cert,
+            issueLeaf(ecCa) to ecCa.cert,
+            issueLeafWithoutAki(ecCa) to ecCa.cert,
+        )
+        for ((leaf, issuer) in cases) {
+            val verified = mutableListOf<X509Certificate>()
+            assertTrue(validateWithIssuer(listOf(leaf), trust, verified::add).valid)
+            assertEquals(issuer.encodedDer, verified.single().encodedDer)
+        }
     }
 
     @Test

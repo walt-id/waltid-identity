@@ -1,6 +1,7 @@
 package id.walt.openid4vci.core
 
 import id.walt.openid4vci.attestation.AttestationStatusResolver
+import id.walt.trust.decision.TrustDecisionEvaluator
 
 import id.walt.openid4vci.clientauth.ClientAuthenticationServiceConfig
 import id.walt.openid4vci.clientauth.ClientAuthenticationServiceResolver
@@ -96,6 +97,8 @@ data class OAuth2ProviderConfig(
     val preAuthorizedCodeConfigResolver: (suspend () -> PreAuthorizedCodeConfig)? = null,
     /** Optional issuer factory. Use the supplied repository and resolver to share redemption configuration. */
     val preAuthorizedCodeIssuerFactory: ((PreAuthorizedCodeRepository, suspend () -> PreAuthorizedCodeConfig) -> PreAuthorizedCodeIssuer)? = null,
+    /** Decides on status lists signed by a wallet provider's revocation service, when an attestation's policy accepts them. */
+    val attestationTrustEvaluator: TrustDecisionEvaluator? = null,
 ) {
     internal suspend fun resolvePreAuthorizedCodeConfig(): PreAuthorizedCodeConfig =
         preAuthorizedCodeConfigResolver?.invoke() ?: preAuthorizedCodeConfig

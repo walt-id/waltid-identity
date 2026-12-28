@@ -43,7 +43,7 @@ class KbJwtIatCheckSdJwtVPPolicy(
         addResult("now_epoch_seconds", now.epochSeconds.toString())
         addResult("max_age_minutes", maxAgeMinutes.toString())
 
-        log.trace { "KB-JWT iat=$iatSeconds is within the ±${maxAgeMinutes}m freshness window" }
+        log.trace { "KB-JWT iat check passed" }
         return success()
     }
 }
