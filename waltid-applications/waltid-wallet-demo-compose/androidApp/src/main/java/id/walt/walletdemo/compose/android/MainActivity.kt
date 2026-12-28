@@ -109,7 +109,8 @@ class MainActivity : FragmentActivity() {
         }
 
         setContent {
-            WalletDemoHost(controller, proximityController, readerTrustSettingsController, migrationWallet = activityModel.wallet::migrationWallet)
+            WalletDemoHost(controller, proximityController, readerTrustSettingsController,
+                migrationWallet = activityModel.wallet::migrationWallet, historyWalletId = walletConfig.walletId)
         }
     }
 

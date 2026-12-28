@@ -20,6 +20,21 @@ import kotlinx.serialization.json.put
 class RegistryIconsTest {
 
     @Test
+    fun malformedLocaleDoesNotDiscardOtherCardArt() {
+        val metadata = buildJsonObject {
+            put("credentialDisplay", buildJsonArray {
+                add(buildJsonObject { put("locale", buildJsonObject {}) })
+                add(buildJsonObject {
+                    put("locale", "de")
+                    put("background_color", "#12107C")
+                })
+            })
+        }
+        val art = RegistryIcons.extractCardArt(metadata, buildJsonObject {}, listOf("de"))
+        assertEquals("#12107C", art.backgroundColor)
+    }
+
+    @Test
     fun prefersCredentialBackgroundImageOverLogoAndPortrait() = runTest {
         val fetched = mutableListOf<String>()
         val background = solidColorPng(0x12107C)
