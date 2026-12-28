@@ -38,6 +38,8 @@ import id.walt.mdoc.objects.document.IssuerSigned
 import id.walt.mdoc.objects.mso.Status
 import id.walt.mdoc.objects.mso.UniformResourceIdentifier
 import id.walt.policies2.vc.VCPolicyList
+import id.walt.policies2.vc.policies.AuthenticatedStatusRejection
+import id.walt.policies2.vc.policies.AuthenticatedStatusRejection.Mechanism
 import id.walt.policies2.vc.policies.CredentialSignaturePolicy
 import id.walt.policies2.vc.policies.CredentialVerificationPolicy2
 import id.walt.policies2.vc.policies.ETSITrustListPolicy
@@ -52,6 +54,8 @@ import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.model.W3CStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
 import id.walt.policies2.vc.policies.status.signature.delegatedStatusSignerAuthorizer
+import id.walt.statuslist.codec.TokenStatusListCodec
+import id.walt.statuslist.model.IndexedStatus
 import id.walt.verifier2.data.Verification2Session
 import id.walt.vical.CertificateInfo
 import id.walt.vical.Vical
@@ -311,6 +315,70 @@ class Verifier2SessionCredentialPolicyValidationTest {
     }
 
     @Test
+    fun onlyAuthenticatedDisallowedRevocationIsReportedForTheExactCredentialAndAttempt() = runTest {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val loopback = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        try {
+            PrivateNetworkGuardSettings.allowLoopback = true
+            val base = "http://127.0.0.1:${server.address.port}"
+            suspend fun signedStatus(path: String, value: UInt): DigitalCredential {
+                val key = generateKey(path)
+                val uri = "$base/$path"
+                val (_, credential) = x5cJwtUnderRoot(statusUri = uri, signerKey = key)
+                val chain = credential.verifiedIssuerTrustMaterial() as IssuerTrustMaterial.CertificateChain
+                serveStatus(server, uri, key, X509CertificateUtil.parseCertificatePem(chain.pemChain.single()), value = value)
+                return credential
+            }
+            val revoked = signedStatus("revoked", 1u)
+            val suspended = signedStatus("suspended", 2u)
+            val (_, untrusted) = x5cJwtUnderRoot(statusUri = "$base/revoked")
+            val (_, unavailable) = x5cJwtUnderRoot(statusUri = "$base/not-found")
+            server.start()
+
+            suspend fun verify(
+                credentials: List<DigitalCredential>,
+                presentationId: String? = "first",
+                status: StatusPolicy = StatusPolicy(),
+            ) = Verifier2SessionCredentialPolicyValidation.evaluatePolicies(
+                Verification2Session.DefinedVerificationPolicies(
+                    vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy())),
+                    specific_vc_policies = mapOf("pid" to VCPolicyList(listOf(status))),
+                ),
+                mapOf("pid" to credentials),
+                PolicyExecutionContext.Empty.withVerificationSessionId("session"),
+                presentationId,
+            )
+
+            val first = verify(listOf(suspended, revoked, untrusted, unavailable))
+            for (result in first.results.specificVcPolicies.getValue("pid")) {
+                assertFalse(result.success)
+                assertEquals("Credential did not pass the 'credential-status' policy", result.error)
+                assertEquals(null, result.result)
+            }
+            assertEquals(
+                listOf(AuthenticatedStatusRejection("session", "first", "pid", 1, Mechanism.STATUS_LIST)),
+                first.statusRejections,
+            )
+            val allowed = verify(listOf(revoked), status = StatusPolicy(IETFStatusPolicyAttribute(value = 1u)))
+            assertTrue(allowed.results.specificVcPolicies.getValue("pid").single().success)
+            assertTrue(allowed.statusRejections.isEmpty())
+            val uncorrelated = verify(listOf(revoked), presentationId = null)
+            assertFalse(uncorrelated.results.specificVcPolicies.getValue("pid").single().success)
+            assertTrue(uncorrelated.statusRejections.isEmpty())
+
+            val second = verify(listOf(revoked), presentationId = "second", status = StatusPolicy(IETFStatusPolicyAttribute(value = 0u)))
+            assertFalse(second.results.specificVcPolicies.getValue("pid").single().success)
+            assertEquals(AuthenticatedStatusRejection("session", "second", "pid", 0, Mechanism.STATUS_LIST),
+                second.statusRejections.single())
+        } finally {
+            server.stop(0)
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = loopback
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
+        }
+    }
+
+    @Test
     fun leafOnlyJwtStatusUsesOnlyItsVerifiedX509IssuingCa() = runTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val loopback = PrivateNetworkGuardSettings.allowLoopback
@@ -335,6 +403,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
                 }
                 serveStatus(server, "$base/$path", statusKey, certificate)
                 if (withEku) {
+                    serveStatus(server, "$base/revoked", statusKey, certificate, value = 1u)
                     val bitstringUri = "$base/bitstring"
                     val fixture = StatusTestIssuer.create(bitstringUri)
                     val claims = Json.parseToJsonElement(
@@ -352,6 +421,25 @@ class Verifier2SessionCredentialPolicyValidationTest {
             server.start()
 
             val trusted = X509TrustPolicy(listOf(ca.encodedPem, otherCa.encodedPem))
+            // Both credential issuers are trusted. Only the first issued the status signer's certificate.
+            val (_, revoked) = x5cJwtUnderRoot(caKey, "$base/revoked")
+            val (_, unauthorized) = x5cJwtUnderRoot(otherCaKey, "$base/revoked")
+            val evaluation = Verifier2SessionCredentialPolicyValidation.evaluatePolicies(
+                Verification2Session.DefinedVerificationPolicies(
+                    vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy(), trusted, StatusPolicy())),
+                ),
+                mapOf("pid" to listOf(revoked, unauthorized)),
+                PolicyExecutionContext.Empty.withVerificationSessionId("session"),
+                presentationId = "delegated",
+            )
+            val checks = evaluation.results.vcPolicies
+            assertTrue(checks.filter { it.policy !is StatusPolicy }.all { it.success })
+            assertEquals(listOf(false, false), checks.filter { it.policy is StatusPolicy }.map { it.success })
+            assertEquals(
+                listOf(AuthenticatedStatusRejection("session", "delegated", "pid", 0, Mechanism.STATUS_LIST)),
+                evaluation.statusRejections,
+            )
+
             val bitstringUri = "$base/bitstring"
             // Prove the X.509 authorizer would accept this W3C signer if routed to it.
             val x509Authorizer = delegatedStatusSignerAuthorizer(ca.encodedPem)
@@ -720,14 +808,16 @@ class Verifier2SessionCredentialPolicyValidationTest {
 
     private suspend fun serveStatus(
         server: HttpServer, uri: String, statusKey: Key, statusLeaf: X509Certificate, includeExpiry: Boolean = true,
+        value: UInt = 0u,
     ) {
+        val bits = if (value > 1u) 2 else 1
         val payload = buildJsonObject {
             put("sub", uri)
             put("iat", Clock.System.now().epochSeconds)
             if (includeExpiry) put("exp", Clock.System.now().epochSeconds + 600)
             putJsonObject("status_list") {
-                put("bits", 1)
-                put("lst", "eJxjAAAAAQAB") // zlib-compressed 0x00
+                put("bits", bits)
+                put("lst", TokenStatusListCodec.encode(listOf(IndexedStatus(index = 0, value = value)), bits, 16))
             }
         }
         serveSignedStatus(server, uri, statusKey, statusLeaf, "statuslist+jwt", payload)
