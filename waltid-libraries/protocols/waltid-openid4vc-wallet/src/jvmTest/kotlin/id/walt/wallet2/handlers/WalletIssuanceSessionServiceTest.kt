@@ -10,6 +10,14 @@ import id.walt.did.dids.DidService
 import id.walt.crypto2.keys.KeyUseAuthorizationException
 import id.walt.crypto2.keys.KeyUseAuthorizationFailure
 import id.walt.crypto2.keys.Signer
+import id.walt.wallet2.history.HistoryEntry
+import id.walt.wallet2.history.HistoryNotification
+import id.walt.wallet2.history.HistoryOutcome
+import id.walt.wallet2.history.HistoryReason
+import id.walt.wallet2.history.WalletHistoryStore
+import id.walt.wallet2.history.RecordingHistory
+import id.walt.wallet2.history.details
+import id.walt.wallet2.history.summary
 import id.walt.wallet2.issuance.CredentialReceiptAuthority
 import id.walt.wallet2.issuance.CredentialReceiptTrust
 import id.walt.errors.ClientRequestException
@@ -103,6 +111,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -2126,7 +2135,8 @@ class WalletIssuanceSessionServiceTest {
                 else -> respondError(HttpStatusCode.NotFound)
             }
         }
-        val wallet = Wallet("localized", staticKey = key, credentialStores = listOf(credentialStore))
+        val history = RecordingHistory(listOf("de-AT"))
+        val wallet = Wallet("localized", staticKey = key, credentialStores = listOf(credentialStore), history = history)
         var current = Clock.System.now()
         val startedBy = WalletIssuanceSessionService(wallet, sessionStore = records, httpClient = client, now = { current })
 
@@ -2144,6 +2154,11 @@ class WalletIssuanceSessionServiceTest {
         assertIs<WalletIssuanceOutcome.Stored>(resumedBy.resumeDeferred(deferred.credentials.single().id))
 
         assertEquals("Deutscher Nachweis", credentialStore.credentials.single().label)
+        val event = history.events.values.single()
+        val entry = assertNotNull(history.get(event.id))
+        assertEquals("Deutscher Aussteller", entry.summary().name)
+        assertEquals("Deutscher Nachweis", entry.details().sections.single().rows.single().label)
+        assertFalse("Deutsch" in event.portable().toString())
     }
 
     @Test
@@ -2629,16 +2644,91 @@ class WalletIssuanceSessionServiceTest {
 
     @Test
     fun interruptedGrantAndSeparateDeliveryKeepTheirOwnCommitsAfterDiscard() = runTest {
+        val entry = twoCardOffer(Delivery.Interrupted) { outcome, open, history ->
+            val failure = assertIs<WalletIssuanceOutcome.Failed>(outcome)
+            val later = failure.deferredCredentials.single { it.credentialConfigurationId == "later" }.id
+            val immediate = failure.deferredCredentials.single { it.credentialConfigurationId == "immediate" }.id
+            assertIs<WalletIssuanceOutcome.Failed>(open().resumeDeferred(later))
+            val (grantCard, laterCard) = credentials
+            suspend fun checkOwners() {
+                val results = open().recentResults(failure.sessionId).associateBy { it.deliveryId }
+                assertEquals(listOf(grantCard.id), results.getValue(null).storedCredentialIds)
+                assertEquals(listOf(laterCard.id), results.getValue(later).storedCredentialIds)
+            }
+            open().discardDeferred(immediate)
+            assertEquals(listOf(later), history.events.values.single().links.pendingIds)
+            checkOwners()
+            open().discardDeferred(later)
+            checkOwners()
+        }
+        assertEquals(HistoryOutcome.Completed, entry.facts?.outcome)
+        assertEquals(2, entry.facts?.issuance?.copiesSaved)
+    }
+
+    @Test
+    fun discardingOrDenyingOneCardLeavesAnIncompleteReceiptInEitherOrder() = runTest {
+        suspend fun partial(delivery: Delivery, reverse: Boolean = false) {
+            val entry = twoCardOffer(delivery) { outcome, open, _ ->
+                val pending = assertIs<WalletIssuanceOutcome.Deferred>(outcome).credentials
+                for (card in if (reverse) pending.reversed() else pending) {
+                    when {
+                        card.credentialConfigurationId != "later" -> assertIs<WalletIssuanceOutcome.Stored>(open().resumeDeferred(card.id))
+                        delivery == Delivery.Denied -> {
+                            val failure = assertIs<WalletIssuanceOutcome.Failed>(open().resumeDeferred(card.id))
+                            assertEquals(WalletIssuanceErrorCode.ISSUER_RESPONSE, failure.error.code)
+                        }
+                        else -> repeat(2) { open().discardDeferred(card.id) }
+                    }
+                }
+            }
+            assertEquals(1, entry.facts?.issuance?.copiesSaved)
+            if (delivery == Delivery.Denied) {
+                assertEquals(HistoryOutcome.Failed, entry.facts?.outcome)
+                assertEquals(HistoryReason.ProtocolFailure, entry.facts?.reason)
+            } else assertEquals("Partially received", entry.details().outcome)
+            assertEquals("NotCompleted", entry.result)
+        }
+        partial(Delivery.Immediate)
+        for (delivery in listOf(Delivery.Deferred, Delivery.Denied)) {
+            partial(delivery)
+            partial(delivery, reverse = true)
+        }
+    }
+
+    @Test
+    fun overlappingDeliveriesKeepBothSavedCards() = runTest {
+        val entry = twoCardOffer(Delivery.Deferred) { outcome, open, _ ->
+            val (a, b) = assertIs<WalletIssuanceOutcome.Deferred>(outcome).credentials
+            val service = open()
+            val first = async { service.resumeDeferred(a.id) }
+            val second = assertIs<WalletIssuanceOutcome.Stored>(service.resumeDeferred(b.id))
+            val saved = assertIs<WalletIssuanceOutcome.Stored>(first.await())
+            assertNotEquals(second.credentialIds.single(), saved.credentialIds.single())
+        }
+        assertEquals(2, entry.facts?.issuance?.copiesSaved)
+        assertEquals(HistoryOutcome.Completed, entry.facts?.outcome)
+    }
+
+    private enum class Delivery { Immediate, Deferred, Interrupted, Denied }
+
+    private suspend fun twoCardOffer(
+        delivery: Delivery,
+        settle: suspend RecordingCredentialStore.(WalletIssuanceOutcome, () -> WalletIssuanceSessionService, RecordingHistory) -> Unit,
+    ): HistoryEntry {
         val key = JWKKey.generate(KeyType.secp256r1)
         val issued = issuedCredentialBody(signedTestCredential(key))
         val saved = RecordingCredentialStore()
         val store = object : WalletCredentialStore by saved {
             override suspend fun addCredential(entry: StoredCredential) {
                 saved.addCredential(entry)
-                throw IOException("Commit acknowledgement lost")
+                if (delivery == Delivery.Interrupted) throw IOException("Commit acknowledgement lost")
             }
         }
-        val wallet = Wallet("receipt", staticKey = key, credentialStores = listOf(store))
+        val history = RecordingHistory()
+        val wallet = Wallet("receipt", staticKey = key, credentialStores = listOf(store), history = object : WalletHistoryStore by history {
+            // Let a competing delivery proceed between a separate read and write.
+            override suspend fun get(id: String) = history.get(id).also { yield() }
+        })
         val records = RecordingSessionStore()
         var now = Clock.System.now()
         val targets = listOf("later", "immediate")
@@ -2647,43 +2737,48 @@ class WalletIssuanceSessionServiceTest {
                 ISSUER_METADATA -> jsonResponse(issuerMetadata(proofRequired = false, configurationIds = targets))
                 AS_METADATA -> jsonResponse(authorizationServerMetadata(authorizationCode = false))
                 TOKEN_ENDPOINT -> jsonResponse(grantedToken(configurations = targets))
-                CREDENTIAL_ENDPOINT -> if ("later" in request.bodyText()) {
-                    jsonResponse("""{"transaction_id":"pending","interval":1}""", HttpStatusCode.Accepted)
+                CREDENTIAL_ENDPOINT -> {
+                    val body = request.bodyText()
+                    val target = targets.single { it in body }
+                    if (target == "later" || delivery == Delivery.Deferred || delivery == Delivery.Denied)
+                        jsonResponse("""{"transaction_id":"$target","interval":1}""", HttpStatusCode.Accepted)
+                    else jsonResponse(issued)
+                }
+                DEFERRED_ENDPOINT -> if (delivery == Delivery.Denied && "later" in request.bodyText()) {
+                    jsonResponse("""{"error":"credential_request_denied"}""", HttpStatusCode.BadRequest)
                 } else jsonResponse(issued)
-                DEFERRED_ENDPOINT -> jsonResponse(issued)
                 else -> error("Unexpected request")
             }
         }
         fun open() = WalletIssuanceSessionService(wallet, httpClient = transport, now = { now },
             runtimeState = WalletIssuanceSessionState(wallet.id, records, retainResults = true))
-        val service = open()
-        val id = service.start(preAuthorizedRequest(targets)).id
-        val failure = assertIs<WalletIssuanceOutcome.Failed>(service.continuePreAuthorized(id))
-        val later = failure.deferredCredentials.single { it.credentialConfigurationId == "later" }.id
-        val immediate = failure.deferredCredentials.single { it.credentialConfigurationId == "immediate" }.id
-        now += 1.seconds
-        assertIs<WalletIssuanceOutcome.Failed>(open().resumeDeferred(later))
-        val (grantCard, laterCard) = saved.credentials
-        suspend fun checkOwners() {
-            val results = open().recentResults(id).associateBy { it.deliveryId }
-            assertEquals(listOf(grantCard.id), results.getValue(null).storedCredentialIds)
-            assertEquals(listOf(laterCard.id), results.getValue(later).storedCredentialIds)
+        transport.use {
+            val service = open()
+            val id = service.start(preAuthorizedRequest(targets)).id
+            val outcome = service.continuePreAuthorized(id)
+            now += 1.seconds
+            saved.settle(outcome, ::open, history)
+            assertTrue(open().listIssuanceContinuations().isEmpty())
+            val entry = assertNotNull(history.get(history.events.keys.single()))
+            assertTrue(entry.links.pendingIds.isEmpty())
+            assertEquals(saved.credentials.map { it.id }.toSet(), entry.links.credentialIds.toSet())
+            assertTrue(saved.credentials.all(entry.links::matches))
+            return entry
         }
-        // Discard the interrupted immediate write without first asking the wallet to reconstruct it.
-        open().discardDeferred(immediate)
-        checkOwners()
-        open().discardDeferred(later)
-        assertTrue(open().listIssuanceContinuations().isEmpty())
-        checkOwners()
-        transport.close()
     }
 
     @Test
-    fun deferredResumePostsCredentialAccepted() = runTest {
+    fun deferredResumeKeepsNotificationAfterErasure() = runTest {
+        checkDeferredNotification(HttpStatusCode.NoContent, HistoryNotification.Delivered)
+        checkDeferredNotification(HttpStatusCode.ServiceUnavailable, HistoryNotification.Unconfirmed)
+    }
+
+    private suspend fun checkDeferredNotification(status: HttpStatusCode, expected: HistoryNotification) {
         val key = JWKKey.generate(KeyType.secp256r1)
         val credential = signedTestCredential(key)
         val notifications = mutableListOf<String>()
         val store = RecordingCredentialStore()
+        val history = RecordingHistory()
         val client = client { request ->
             when (request.url.toString()) {
                 ISSUER_METADATA -> jsonResponse(issuerMetadataWithNotification())
@@ -2697,23 +2792,28 @@ class WalletIssuanceSessionServiceTest {
                 NOTIFICATION_ENDPOINT -> {
                     notifications += Json.parseToJsonElement(request.bodyText()).jsonObject
                         .getValue("event").jsonPrimitive.content
-                    respond(content = "", status = HttpStatusCode.NoContent)
+                    respond(content = "", status = status)
                 }
                 else -> respondError(HttpStatusCode.NotFound)
             }
         }
         var current = Clock.System.now()
-        val service = WalletIssuanceSessionService(
-            Wallet("test", staticKey = key, credentialStores = listOf(store)),
-            httpClient = client,
-            now = { current },
-        )
-
-        val session = service.start(preAuthorizedRequest())
-        val deferred = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(session.id))
-        current += 1.seconds
-        assertIs<WalletIssuanceOutcome.Stored>(service.resumeDeferred(deferred.credentials.single().id))
-        assertEquals(listOf("credential_accepted"), notifications)
+        client.use {
+            val wallet = Wallet("test", staticKey = key, credentialStores = listOf(store), history = history)
+            val service = WalletIssuanceSessionService(wallet, httpClient = client, now = { current })
+            val session = service.start(preAuthorizedRequest())
+            val deferred = assertIs<WalletIssuanceOutcome.Deferred>(service.continuePreAuthorized(session.id))
+            val original = history.events.keys.single()
+            assertTrue(history.purge(original))
+            current += 1.seconds
+            assertIs<WalletIssuanceOutcome.Stored>(service.resumeDeferred(deferred.credentials.single().id))
+            assertEquals(listOf("credential_accepted"), notifications)
+            val event = history.events.values.single()
+            assertNotEquals(original, event.id)
+            assertTrue(event.links.matches(store.credentials.single()))
+            assertEquals(expected, event.facts.notification)
+            assertEquals(expected.name, event.portable().getValue("walletHistory").jsonObject["notification"]?.jsonPrimitive?.content)
+        }
     }
 
     @Test

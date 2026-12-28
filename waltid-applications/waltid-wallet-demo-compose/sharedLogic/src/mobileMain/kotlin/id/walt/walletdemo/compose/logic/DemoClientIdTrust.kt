@@ -364,9 +364,11 @@ object DemoClientIdTrust {
         WALLET_GATEWAY_TEST_SUB_CA_PEM,
     )
 
-    val configuration: ClientIdTrustConfiguration = ClientIdTrustConfiguration(
+    val configuration = withHistoryTestAnchor(null)
+
+    fun withHistoryTestAnchor(pem: String?): ClientIdTrustConfiguration = ClientIdTrustConfiguration(
         x509TrustAnchors = InMemoryTrustStore(
-            x509TrustAnchorPems.map(X509CertificateUtil::parseCertificatePem),
+            (x509TrustAnchorPems + listOfNotNull(pem)).map(X509CertificateUtil::parseCertificatePem),
         ),
     )
 }

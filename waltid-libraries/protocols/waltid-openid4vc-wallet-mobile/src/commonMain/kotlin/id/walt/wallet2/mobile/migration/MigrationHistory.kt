@@ -1,5 +1,6 @@
 package id.walt.wallet2.mobile.migration
 
+import id.walt.wallet2.mobile.history.walletHistoryFacts
 import kotlinx.serialization.json.*
 import io.ktor.http.parseUrl
 import kotlin.time.Instant
@@ -44,6 +45,7 @@ internal fun validateMigrationHistory(events: List<JsonObject>) {
             else -> throw IllegalArgumentException("Invalid transaction result")
         }
         val type = event.requiredString("transactionType")
+        if (type == "OtherTransaction") event.walletHistoryFacts()
         val (member, detail) = event.migrationDetails(type)
         for (key in requiredFields.getValue(member)) {
             require(validField(key, detail[key], member, completed)) { "Missing or invalid $type field $key" }

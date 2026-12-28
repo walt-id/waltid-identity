@@ -9,6 +9,11 @@ struct WalletVisualFixtures {
     private let root: [String: Any]
     let resourceDirectory: URL
 
+    func history<T: Decodable>(_ key: String, as type: T.Type) throws -> T {
+        let data = try JSONSerialization.data(withJSONObject: XCTUnwrap(root[key]))
+        return try JSONDecoder().decode(type, from: data)
+    }
+
     init() throws {
         let applications = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()

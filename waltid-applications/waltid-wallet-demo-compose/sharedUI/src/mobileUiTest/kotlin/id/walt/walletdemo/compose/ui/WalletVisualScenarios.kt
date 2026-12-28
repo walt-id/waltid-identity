@@ -1,5 +1,6 @@
 package id.walt.walletdemo.compose.ui
 
+import id.walt.wallet2.history.*
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertTextEquals
 
@@ -375,6 +376,46 @@ internal class WalletVisualScenarios(
             background = paused, setBackground = {}, checkAll = {})
         captureIdentifier = if (paused) "status.settings.background_paused" else "status.settings.background_off"
         settingsRoot("credential_status")
+    }
+
+    fun historyList(more: Boolean) = with(test) {
+        val history = WalletVisualFixtures.history
+        val rows = if (more) history.drop(6) else history.take(6)
+        if (more) {
+            val report = rows.single { it.type == "DPAReport" }
+            check(report == HistoryEntry(report.id, report.time, "DPAReport", "NotCompleted", HistoryProvenance.Wallet,
+                HistoryFacts(HistoryOutcome.Cancelled), HistoryLinks(relatedId = "0")).summary())
+        }
+        content { HistoryList(rows, null, {}, {}, {}, { _, _ -> }) }
+        onNodeWithText(rows.first().action, useUnmergedTree = true).assertIsDisplayed()
+        capture(if (more) "history.activity" else "history.list")
+    }
+
+    fun historyReview(issuance: Boolean) = with(test) {
+        val id = if (issuance) "history.issuance" else "history.sharing"
+        val detail = WalletVisualFixtures.historyReview(id)
+        content {
+            ReviewScaffold(
+                header = { HistoryHeader(detail.title, nested = false, busy = false) {} },
+                actions = { HistoryActions(detail.reportable, active = false, busy = false, report = {}, delete = {}) },
+            ) {
+                HistoryReviewContent(detail, HistoryProvenance.Wallet, availableCopies = setOf("saved"), pending = listOf("pending"))
+            }
+        }
+        onNodeWithText(if (issuance) "Pending issuance" else "Not shared", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithTag("history.back").assertIsDisplayed()
+        val inFooter = hasAnyAncestor(hasTestTag("wallet.footer"))
+        onNodeWithTag("history.delete").assert(inFooter).assertIsDisplayed()
+        if (issuance) {
+            onNodeWithTag("history.card.saved").assertIsDisplayed()
+            onNodeWithTag("history.prepareReport").assertDoesNotExist()
+        } else {
+            onNodeWithTag("history.prepareReport").assert(inFooter).assertTextEquals("Prepare signed receipt").assertIsDisplayed()
+        }
+        onNodeWithText(detail.source, substring = true, useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("wallet.presentationSubmitButton").assertDoesNotExist()
+        onNodeWithTag("wallet.offerAcceptButton").assertDoesNotExist()
+        capture(id)
     }
 
     fun controls(rtl: Boolean = false) = with(test) {
@@ -765,7 +806,8 @@ internal class WalletVisualScenarios(
         )
         content {
             Column(Modifier.fillMaxSize()) {
-                WalletHeader(state, onSettings = {}, onScan = {}, onShareNearby = {})
+                WalletHeader(state, onSettings = {}, onScan = {}, onShareNearby = {},
+                    onHistory = {})
                 CredentialsTab(state, modifier = Modifier.weight(1f), isVisible = true)
             }
         }

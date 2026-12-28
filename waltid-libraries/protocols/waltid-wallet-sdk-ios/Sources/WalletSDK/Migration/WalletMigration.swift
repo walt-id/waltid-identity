@@ -101,20 +101,18 @@ public struct MigrationExportReview: Sendable {
 
     /// Writes an authenticated, passphrase-encrypted migration document at the chosen destination.
     ///
+    /// If the transfer fails with ``WalletError/historyTooLarge``, offer to retry with `includeHistory` set to `false`.
+    ///
     /// - Parameters:
     ///   - ids: Identifiers of eligible credentials whose signed values the holder agreed to include.
     ///   - includeHistory: Include all retained transactions. Set to false to leave them on this device only.
     ///   - passphrase: Holder-selected passphrase of 16–128 UTF-8 bytes for the new document.
     ///   - destination: Writable file URL chosen by the holder.
     public func export(includingValuesFor ids: Set<String>, includeHistory: Bool = true, passphrase: String, to destination: URL) async throws {
-        guard destination.isFileURL else { throw WalletError.invalidInput("Choose a local document URL") }
-        let manager = FileManager.default
-        let staging = destination.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp")
-        defer { try? manager.removeItem(at: staging) }
-        try await wallet.migration.write(token: data.token, ids: Array(ids), includeHistory: includeHistory, passphrase: passphrase, path: staging.path)
-        try Task.checkCancellation()
-        if manager.fileExists(atPath: destination.path) { _ = try manager.replaceItemAt(destination, withItemAt: staging) }
-        else { try manager.moveItem(at: staging, to: destination) }
+        try await wallet.publishEncryptedFile(to: destination) { path in
+            try await wallet.migration.write(token: data.token, ids: Array(ids), includeHistory: includeHistory,
+                                             passphrase: passphrase, path: path)
+        }
     }
 }
 
@@ -249,6 +247,27 @@ public extension Wallet {
         try await MigrationExportReview(data: migration.migrationReview(), wallet: self)
     }
 
+    /// Saves the encrypted transaction log without transferring any credentials.
+    /// - Parameters:
+    ///   - passphrase: Holder-selected passphrase of 16–128 UTF-8 bytes for the new document.
+    ///   - destination: Local file URL selected by the holder.
+    func exportTransactionLog(passphrase: String, to destination: URL) async throws {
+        try await publishEncryptedFile(to: destination) { path in
+            try await migration.writeHistory(passphrase: passphrase, path: path)
+        }
+    }
+
+    fileprivate func publishEncryptedFile(to destination: URL, write: (String) async throws -> Void) async throws {
+        guard destination.isFileURL else { throw WalletError.invalidInput("Choose a local document URL") }
+        let manager = FileManager.default
+        let staging = destination.deletingLastPathComponent().appendingPathComponent(UUID().uuidString + ".tmp")
+        defer { try? manager.removeItem(at: staging) }
+        try await write(staging.path)
+        try Task.checkCancellation()
+        if manager.fileExists(atPath: destination.path) { _ = try manager.replaceItemAt(destination, withItemAt: staging) }
+        else { try manager.moveItem(at: staging, to: destination) }
+    }
+
     /// Authenticates the complete document and returns the rows the host can offer for selection.
     ///
     /// - Parameters:
@@ -306,6 +325,7 @@ enum MigrationStepData: Decodable, Sendable {
 }
 
 protocol MigrationCore: Sendable {
+    func writeHistory(passphrase: String, path: String) async throws
     func migrationReview() async throws -> MigrationReviewData
     func write(token: String, ids: [String], includeHistory: Bool, passphrase: String, path: String) async throws
     func preview(path: String, passphrase: String) async throws -> MigrationReviewData

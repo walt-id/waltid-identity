@@ -169,6 +169,13 @@ runs:
         if-no-files-found: error
         retention-days: 7
 
+    - name: Prepare the loopback issuer and history verifier
+      if: ${{ inputs.run-native-demo-tests == 'true' || inputs.run-compose-demo-tests == 'true' }}
+      shell: bash
+      run: |
+        python3 -m venv "$RUNNER_TEMP/wallet-history"
+        "$RUNNER_TEMP/wallet-history/bin/pip" install --disable-pip-version-check cryptography pillow
+
     - name: Execute iOS demo app integration tests
       if: ${{ inputs.run-native-demo-tests == 'true' }}
       id: ios_demo_app_tests
@@ -195,7 +202,7 @@ runs:
           test_build=(test -project iosApp.xcodeproj -scheme iosApp -configuration Debug
             -derivedDataPath /tmp/xcode-derived OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED=YES)
         fi
-        exec python3 "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/run_ios_demo.py" \
+        exec "$RUNNER_TEMP/wallet-history/bin/python" "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/run_ios_demo.py" \
           native "${device#name=}" "${os#OS=}" \
           "${test_build[@]}" -collect-test-diagnostics "$XCODE_TEST_DIAGNOSTICS" \
           -skip-testing:iosAppEnterpriseTests \
@@ -236,7 +243,7 @@ runs:
           test_build=(test -project iosApp.xcodeproj -scheme iosApp -configuration Debug
             -derivedDataPath /tmp/xcode-derived-compose "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.daemon=false")
         fi
-        exec python3 "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/run_ios_demo.py" \
+        exec "$RUNNER_TEMP/wallet-history/bin/python" "${{ github.workspace }}/${{ inputs.waltid-directory }}/.github/scripts/mobile-ci/run_ios_demo.py" \
           compose "${device#name=}" "${os#OS=}" \
           "${test_build[@]}" -collect-test-diagnostics "$XCODE_TEST_DIAGNOSTICS" \
           -skip-testing:iosAppUITests/WalletProviderJourneyTests \

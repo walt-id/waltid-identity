@@ -11,6 +11,7 @@ import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.waltid.openid4vp.wallet.presentation.requireCurrentRegistration
+import id.waltid.openid4vp.wallet.request.AuthenticatedClientFacts
 import id.waltid.openid4vp.wallet.request.validateRegistrationCertificates
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
@@ -61,7 +62,13 @@ public data class ResolvedDcApiRequest(
     public val effectiveClientMetadata: ClientMetadata? = null,
     public val registrationExpiresAt: Instant? = null,
     public val recheckRegistrationStatus: (suspend () -> Unit)? = null,
+    public val authenticatedRequest: ResolvedAuthorizationRequest? = null,
 ) {
+    internal fun observedRequest(): ResolvedAuthorizationRequest = authenticatedRequest ?: ResolvedAuthorizationRequest.Plain(
+        authorizationRequest, AuthenticatedClientFacts(effectiveClientMetadata = effectiveClientMetadata,
+            responseDestinationAuthenticated = true, boundResponseDestination = origin),
+    )
+
     /** Preserve the published constructor and its Kotlin default-argument entry point. */
     @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
     public constructor(
@@ -80,7 +87,7 @@ public data class ResolvedDcApiRequest(
         effectiveClientMetadata: ClientMetadata? = this.effectiveClientMetadata,
     ): ResolvedDcApiRequest = copy(
         protocol, origin, authorizationRequest, effectiveClientMetadata,
-        registrationExpiresAt, recheckRegistrationStatus,
+        registrationExpiresAt, recheckRegistrationStatus, authenticatedRequest,
     )
 
     public val holderBindingAudience: String = "origin:$origin"
@@ -335,6 +342,7 @@ public object DcApiWallet {
             effectiveClientMetadata = resolved.effectiveClientMetadata,
             registrationExpiresAt = resolved.client.registrationExpiresAt,
             recheckRegistrationStatus = resolved.client.recheckRegistrationStatus,
+            authenticatedRequest = resolved,
         )
     }
 
