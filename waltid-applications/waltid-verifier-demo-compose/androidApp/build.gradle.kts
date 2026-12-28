@@ -63,4 +63,9 @@ androidComponents.onVariants { variant ->
 dependencies {
     implementation(project(":waltid-applications:waltid-verifier-demo-compose:sharedUI"))
     implementation(identityLibs.androidx.activity.compose)
+    constraints {
+        implementation("com.google.android.gms:play-services-basement:18.12.0") {
+            because("The QR scanner otherwise selects a release outside the approved Play Services versions.")
+        }
+    }
 }
