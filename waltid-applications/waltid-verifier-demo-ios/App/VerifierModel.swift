@@ -16,6 +16,7 @@ final class VerifierModel: ObservableObject {
     @Published var signed = false
     @Published var central = true
     @Published var peripheral = true
+    @Published var policies = VerificationPolicy.defaults
     @Published private(set) var state: ProximityVerificationState?
     @Published private(set) var busy = false
     @Published private(set) var error: String?
@@ -70,7 +71,7 @@ final class VerifierModel: ObservableObject {
                     documents: documents(requests),
                     issuerRoots: issuerRoots(useBundled: useBundled, bundle: demoIssuerRoot(), custom: roots),
                     engagement: method,
-                    identity: identity, central: central, peripheral: peripheral
+                    identity: identity, central: central, peripheral: peripheral, policies: policies
                 )
                 let active = try await verifier.startProximityVerification(configuration: config)
                 session = active

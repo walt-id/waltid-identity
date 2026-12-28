@@ -32,6 +32,18 @@ final class BuilderTests: XCTestCase {
         editor.tap()
         XCTAssertTrue(app.navigationBars["Advanced request"].waitForExistence(timeout: 3))
         app.navigationBars.buttons.element(boundBy: 0).tap()
+        // Settings keeps its scroll position and removes rows that are off screen.
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 3))
+        if !trust.exists { app.swipeDown() }
+        XCTAssertTrue(trust.waitForExistence(timeout: 3))
         XCTAssertEqual(trust.value as? String, "0")
+
+        let expected = ["certificateProfile": "1", "documentValidity": "1", "issuerJurisdiction": "1", "credentialStatus": "0"]
+        for (policy, value) in expected {
+            let toggle = app.switches["verifier.policy.\(policy)"].firstMatch
+            for _ in 0..<3 where !toggle.exists { app.swipeUp() }
+            XCTAssertTrue(toggle.exists, policy)
+            XCTAssertEqual(toggle.value as? String, value, policy)
+        }
     }
 }

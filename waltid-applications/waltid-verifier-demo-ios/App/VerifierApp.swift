@@ -205,7 +205,20 @@ private struct SettingsView: View {
             } header: {
                 Text("Issuer trust")
             } footer: {
-                Text("Use bundled issuers only with synthetic documents. Custom roots add to the selected trust anchors. With no roots, issuers remain untrusted. Revocation is unchecked.")
+                Text("Use bundled issuers only with synthetic documents. Custom roots add to the selected trust anchors. With no roots, issuers remain untrusted.")
+            }
+            Section {
+                ForEach(VerificationPolicy.allCases, id: \.self) { policy in
+                    Toggle(policy.title, isOn: Binding(
+                        get: { model.policies.contains(policy) },
+                        set: { if $0 { model.policies.insert(policy) } else { model.policies.remove(policy) } }
+                    ))
+                    .accessibilityIdentifier("verifier.policy.\(policy.rawValue)")
+                }
+            } header: {
+                Text("Verification policies")
+            } footer: {
+                Text("Turn a policy off for interoperability testing only. Signature, data integrity and device checks always run. Credential status checks whether the issuer has revoked the document and needs a network connection.")
             }
             Section("Reader authentication") {
                 Toggle("Sign the request", isOn: $model.signed)
@@ -323,6 +336,7 @@ struct Exchange: View {
             case .untrusted: return "Issuer not trusted"
             case .incomplete: return "Required fields missing"
             case .declined: return "Sharing declined"
+            case .indeterminate: return "Couldn’t complete the checks"
             default: return "Verification failed"
             }
         case .failed: return "Exchange failed"
@@ -390,6 +404,29 @@ private struct WalletQRInput: View {
     }
 }
 
+private extension VerificationPolicy {
+    var title: String {
+        switch self {
+        case .certificateProfile: "Certificate profile"
+        case .documentValidity: "Document validity"
+        case .issuerJurisdiction: "Issuer country match"
+        case .credentialStatus: "Credential status"
+        }
+    }
+}
+
+private extension PolicyOutcome {
+    var title: String {
+        switch self {
+        case .passed: "Passed"
+        case .failed: "Failed"
+        case .skipped: "Skipped"
+        case .notApplicable: "Not applicable"
+        case .unavailable: "Couldn’t check"
+        }
+    }
+}
+
 private struct ResultDetails: View {
     let result: VerificationResult
 
@@ -397,7 +434,16 @@ private struct ResultDetails: View {
         if let check = result.failedCheck {
             Text("Failed check · " + check.replacingOccurrences(of: "_", with: " ")).foregroundStyle(.red)
         }
-        Text("Revocation was not checked. Read the disclosed values before acting.")
+        ForEach(result.policies.indices, id: \.self) { index in
+            let item = result.policies[index]
+            VStack(alignment: .leading) {
+                Text("\(item.policy.title) · \(item.outcome.title)")
+                    .foregroundStyle(item.outcome == .failed || item.outcome == .unavailable ? Color.red : Color.primary)
+                if let detail = item.detail { Text(detail).font(.caption) }
+                if Set(result.policies.map(\.docType)).count > 1 { Text(item.docType).font(.caption) }
+            }
+        }
+        Text((result.revocationChecked ? "" : "Revocation was not checked. ") + "Read the disclosed values before acting.")
         if result.documents.contains(where: { doc in
             doc.elements.contains { $0.ageOver == false }
         }) {

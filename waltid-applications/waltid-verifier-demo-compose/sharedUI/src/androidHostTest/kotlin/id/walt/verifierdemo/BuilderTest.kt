@@ -56,6 +56,21 @@ class BuilderTest {
         onNodeWithText("portrait").assertExists()
     }
 
+    @Test
+    fun policiesRunByDefaultExceptRevocationAndKeepTheOperatorsChoice() = runComposeUiTest {
+        setContent { TestDemo() }
+        onNodeWithContentDescription("Settings").performClick()
+        for (title in listOf("Certificate profile", "Document validity", "Issuer country match")) {
+            onNodeWithText(title).performScrollTo().assertIsOn()
+        }
+        onNodeWithText("Credential status").performScrollTo().assertIsOff().performClick()
+        onNodeWithText("Certificate profile").performScrollTo().performClick()
+        onNodeWithContentDescription("Back").performClick()
+        onNodeWithContentDescription("Settings").performClick()
+        onNodeWithText("Certificate profile").performScrollTo().assertIsOff()
+        onNodeWithText("Credential status").performScrollTo().assertIsOn()
+    }
+
     @Composable
     private fun TestDemo() {
         val method = remember { mutableStateOf<Engagement?>(null) }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -60,9 +61,10 @@ internal fun Demo(
             var owner: Verifier? = null
             try {
                 val request = ProximityVerificationConfiguration(
-                    documents(settings.drafts), issuerRoots(demoRoot.takeIf { settings.useBundle }, settings.roots), method,
+                    documents(settings.drafts),
+                    issuerRoots(demoRoot.takeIf { settings.useBundle }, settings.roots), method,
                     if (settings.signed) readerKey.identity(certificates(settings.chain).also { require(it.isNotEmpty()) }) else null,
-                    settings.central, settings.peripheral,
+                    settings.central, settings.peripheral, policies = settings.policies,
                 )
                 val reader = verifier()
                 owner = reader
@@ -165,6 +167,7 @@ private class ReaderSettings(val demoRoot: String?) {
     var signed by mutableStateOf(false)
     var central by mutableStateOf(true)
     var peripheral by mutableStateOf(true)
+    var policies by mutableStateOf(VerificationPolicy.defaults)
 }
 
 @Composable
@@ -177,10 +180,16 @@ private fun ReaderSettings.Settings(readerKey: ReaderKey, edit: () -> Unit) {
             Text("The OSS issuer and Portal2 Test and Demo mDL roots are for synthetic documents only. Turn them off to trust only your own roots.")
         }
         Input("Custom issuer roots (PEM)", roots) { roots = it }
-        Text("Add IACA certificates obtained independently from your issuer. Revocation is unchecked.")
+        Text("Add IACA certificates obtained independently from your issuer.")
         if (!useBundle && roots.isBlank()) {
             Text("No issuers are trusted. A presentation cannot pass verification.")
         }
+    }
+    Panel("Verification policies") {
+        VerificationPolicy.entries.forEach { policy ->
+            Toggle(policy.title, policy in policies) { on -> policies = if (on) policies + policy else policies - policy }
+        }
+        Text("Turn a policy off for interoperability testing only. Signature, data integrity and device checks always run. Credential status checks whether the issuer has revoked the document and needs a network connection.")
     }
     Panel("Reader authentication") {
         Toggle("Sign the request", signed) { signed = it }
@@ -281,6 +290,21 @@ private fun Panel(title: String, content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+private val VerificationPolicy.title: String get() = when (this) {
+    VerificationPolicy.CERTIFICATE_PROFILE -> "Certificate profile"
+    VerificationPolicy.DOCUMENT_VALIDITY -> "Document validity"
+    VerificationPolicy.ISSUER_JURISDICTION -> "Issuer country match"
+    VerificationPolicy.CREDENTIAL_STATUS -> "Credential status"
+}
+
+private val PolicyOutcome.title: String get() = when (this) {
+    PolicyOutcome.PASSED -> "Passed"
+    PolicyOutcome.FAILED -> "Failed"
+    PolicyOutcome.SKIPPED -> "Skipped"
+    PolicyOutcome.NOT_APPLICABLE -> "Not applicable"
+    PolicyOutcome.UNAVAILABLE -> "Couldn’t check"
+}
+
 @Composable
 private fun Status(
     state: ProximityVerificationState?,
@@ -303,6 +327,7 @@ private fun Status(
             VerificationVerdict.UNTRUSTED -> "Issuer not trusted"
             VerificationVerdict.INCOMPLETE -> "Required fields missing"
             VerificationVerdict.DECLINED -> "Sharing declined"
+            VerificationVerdict.INDETERMINATE -> "Couldn’t complete the checks"
             else -> "Verification failed"
         }
         VerificationPhase.FAILED -> "Exchange failed"
@@ -342,7 +367,16 @@ private fun Status(
     state?.result?.let { result ->
         if (useBundledIssuers) Text("Test issuers enabled. Use synthetic documents only.")
         result.failedCheck?.let { Text("Failed check · " + it.replace('_', ' '), color = MaterialTheme.colorScheme.error) }
-        Text("Revocation was not checked. Read the disclosed values before acting.")
+        val severalDocuments = result.policies.distinctBy { it.docType }.size > 1
+        result.policies.forEach { item ->
+            val problem = item.outcome == PolicyOutcome.FAILED || item.outcome == PolicyOutcome.UNAVAILABLE
+            Column {
+                Text("${item.policy.title} · ${item.outcome.title}", color = if (problem) MaterialTheme.colorScheme.error else Color.Unspecified)
+                item.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                if (severalDocuments) Text(item.docType, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        Text((if (result.revocationChecked) "" else "Revocation was not checked. ") + "Read the disclosed values before acting.")
         if (result.documents.any { doc -> doc.elements.any { it.ageOver == false } }) {
             Text("Age check failed.", color = MaterialTheme.colorScheme.error)
         }
