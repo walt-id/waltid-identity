@@ -42,7 +42,7 @@ object MdocPresentationValidator {
             isEncrypted = isEncrypted,
             jwkThumbprint = jwkThumbprint
         )
-        log.trace { "Validating Mdoc presentation, with verification context: $verificationContext" }
+        log.trace { "Validating mdoc presentation (dcApi=$isDcApi, encrypted=$isEncrypted)" }
 
         val verificationResult = MdocVerifier.verify(mdocBase64UrlString, verificationContext)
 

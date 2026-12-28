@@ -306,6 +306,40 @@ internal class DigitalCredentialSharingE2ETest : DigitalCredentialSharingE2E() {
         }
     }
 
+    @Test
+    fun unsignedRegistrationIsRejectedWithoutWalletReview(): Unit = runBlocking {
+        val fixture = fixture()
+        val settings = createAndroidDemoSharingSettingsStore(fixture.context)
+        val previous = settings.showDcApiPresentationPreview()
+        settings.setShowDcApiPresentationPreview(false)
+        try {
+            val scenario = DemoTestBackend.presentationScenarios.first { it.id == "eudi-pid-sdjwt" }
+            val session = DemoTestBackend.createDcApiVerifierSession(
+                credentialQueries = listOf(imageQuery(scenario)),
+                expectedOrigins = listOf(nativeAppOrigin(fixture.context)),
+            )
+            val envelope = Json.parseToJsonElement(session.requestJson).jsonObject
+            val request = envelope.getValue("requests").jsonArray.single().jsonObject
+            val data = JsonObject(request.getValue("data").jsonObject + ("verifier_info" to buildJsonArray {
+                add(buildJsonObject { put("format", "registration_cert"); put("data", "not-a-certificate") })
+            }))
+            val malformed = JsonObject(envelope + ("requests" to buildJsonArray {
+                add(JsonObject(request + ("data" to data)))
+            }))
+            val requestHandle = fixture.startCredentialRequest(malformed.toString())
+            fixture.chooseFromPicker(requestHandle, EUDI_PID_SD_JWT_VCT) {
+                fixture.device.hasObject(By.pkg(fixture.context.packageName).text("Unable to share"))
+            }
+            fixture.dismissProviderFailure(requestHandle,
+                "Registration certificates require an authenticated signed request")
+            val outcome = withTimeout(CREDENTIAL_OPERATION_TIMEOUT) { requestHandle.await() }
+            assertNotNull("Unsigned registration produced a credential", outcome.exceptionOrNull())
+            assertFalse("Wallet review appeared while preview was disabled", fixture.walletReviewVisible())
+        } finally {
+            settings.setShowDcApiPresentationPreview(previous)
+        }
+    }
+
     /** Clear `dc_api`: one mdoc, including its full issued portrait. */
     @Test
     fun sharesMdocThroughClearOpenId4VpDcApi() = runBlocking {

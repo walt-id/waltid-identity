@@ -28,8 +28,8 @@ sealed interface WalletDemoIdentitySetup {
 }
 
 /** Each step filters the SDK's complete options; the UI never constructs a combination. */
-enum class WalletDemoKeySetupStep(val title: String) {
-    Recovery("Recovery"), Storage("Key storage"), Approval("Signing approval");
+enum class WalletDemoKeySetupStep {
+    Recovery, Storage, Approval;
 
     fun choice(option: WalletDemoKeySetupOption): WalletDemoKeyChoice = when (this) {
         Recovery -> option.recovery

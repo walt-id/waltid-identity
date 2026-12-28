@@ -63,6 +63,16 @@ internal class SqlDelightCredentialStore private constructor(
         }
     }
 
+    internal fun migrationRecords(): Flow<StoredCredential> = flow {
+        var offset = 0L
+        while (true) {
+            val page = queries.migrationCredentialPage(offset).executeAsList()
+            if (page.isEmpty()) break
+            for (row in page) emit(row.toStoredCredential())
+            offset += page.size
+        }
+    }
+
     /** Reads IDs in record order without decoding credentials. */
     override suspend fun orderedCredentialIds(): List<String> = queries.selectCredentialIds().executeAsList()
 
@@ -77,6 +87,11 @@ internal class SqlDelightCredentialStore private constructor(
      * Stores a credential and its display metadata.
      */
     override suspend fun addCredential(entry: StoredCredential) {
+        storeInTransaction(entry)
+    }
+
+    /** Writes through the same SQL connection as a wallet migration receipt. May join its transaction. */
+    internal fun storeInTransaction(entry: StoredCredential) {
         val rawString = entry.serializedCredential
         val summary = entry.toCredentialSummary()
         queries.transaction {

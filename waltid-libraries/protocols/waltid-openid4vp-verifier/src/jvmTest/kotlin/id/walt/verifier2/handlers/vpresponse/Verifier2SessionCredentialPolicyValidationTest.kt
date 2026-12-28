@@ -20,6 +20,7 @@ import id.walt.credentials.formats.SdJwtCredential
 import id.walt.credentials.signatures.SdJwtCredentialSignature
 import id.walt.credentials.status.MsoStatusTestIssuer
 import id.walt.credentials.status.StatusListTestServer
+import id.walt.credentials.status.StatusTestIssuer
 import id.walt.credentials.trust.IssuerTrustMaterial
 import id.walt.credentials.trust.verifiedIssuerTrustMaterial
 import id.walt.crypto2.CryptoRuntime
@@ -44,10 +45,13 @@ import id.walt.policies2.vc.policies.PolicyExecutionContext
 import id.walt.policies2.vc.policies.PolicyServiceKey
 import id.walt.policies2.vc.policies.StatusPolicy
 import id.walt.policies2.vc.policies.TrustRegistryServiceResolver
+import id.walt.policies2.vc.policies.VerifiedStatusSignerTrust
 import id.walt.policies2.vc.policies.VicalPolicy
 import id.walt.policies2.vc.policies.X509TrustPolicy
 import id.walt.policies2.vc.policies.status.model.IETFStatusPolicyAttribute
+import id.walt.policies2.vc.policies.status.model.W3CStatusPolicyAttribute
 import id.walt.policies2.vc.policies.status.signature.StatusListSignerAuthorizer
+import id.walt.policies2.vc.policies.status.signature.delegatedStatusSignerAuthorizer
 import id.walt.verifier2.data.Verification2Session
 import id.walt.vical.CertificateInfo
 import id.walt.vical.Vical
@@ -196,7 +200,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
                 """{"policy":"credential-status","argument":{"discriminator":"ietf","value":0}}"""
             )
             for (signatureIsSpecific in listOf(false, true)) {
-                val (_, credential) = x5cSdJwtUnderRoot(statusUri = uri, invalidSignature = true)
+                val (_, credential) = x5cJwtUnderRoot(statusUri = uri, invalidSignature = true)
                 val signature = CredentialSignaturePolicy()
                 val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
                     policies = Verification2Session.DefinedVerificationPolicies(
@@ -208,7 +212,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
                 assertTrue(results.vcPolicies.single { it.policy === status }.error.orEmpty().contains("skipped"))
                 assertEquals(0, requests.get())
             }
-            val (_, valid) = x5cSdJwtUnderRoot(statusUri = uri)
+            val (_, valid) = x5cJwtUnderRoot(statusUri = uri)
             val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
                 policies = Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(status, CredentialSignaturePolicy()))),
                 validatedCredentials = mapOf("pid" to listOf(valid)),
@@ -239,7 +243,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
         try {
             PrivateNetworkGuardSettings.allowLoopback = true
             val policy = VicalPolicy(vicalUrl = "http://127.0.0.1:${server.address.port}/vical")
-            val (_, sdJwt) = x5cSdJwtUnderRoot()
+            val (_, sdJwt) = x5cJwtUnderRoot()
             val inapplicable = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
                 policies = Verification2Session.DefinedVerificationPolicies(vc_policies = VCPolicyList(listOf(policy))),
                 validatedCredentials = mapOf("pid" to listOf(sdJwt)),
@@ -267,7 +271,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
 
     @Test
     fun signaturePolicyAloneAcceptsX5cIssuerKey() = runTest {
-        val (_, credential) = x5cSdJwtUnderRoot()
+        val (_, credential) = x5cJwtUnderRoot()
         val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
             policies = Verification2Session.DefinedVerificationPolicies(
                 vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy())),
@@ -280,7 +284,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
 
     @Test
     fun signatureWithX509TrustAcceptsAnchoredX5cIssuerKey() = runTest {
-        val (root, credential) = x5cSdJwtUnderRoot()
+        val (root, credential) = x5cJwtUnderRoot()
         val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
             policies = Verification2Session.DefinedVerificationPolicies(
                 vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy(), X509TrustPolicy(listOf(root.encodedPem)))),
@@ -293,8 +297,8 @@ class Verifier2SessionCredentialPolicyValidationTest {
 
     @Test
     fun x509TrustWithWrongRootFailsOnTrustNotSignature() = runTest {
-        val (_, credential) = x5cSdJwtUnderRoot()
-        val (otherRoot, _) = x5cSdJwtUnderRoot()
+        val (_, credential) = x5cJwtUnderRoot()
+        val (otherRoot, _) = x5cJwtUnderRoot()
         val results = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
             policies = Verification2Session.DefinedVerificationPolicies(
                 vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy(), X509TrustPolicy(listOf(otherRoot.encodedPem)))),
@@ -307,6 +311,126 @@ class Verifier2SessionCredentialPolicyValidationTest {
     }
 
     @Test
+    fun leafOnlyJwtStatusUsesOnlyItsVerifiedX509IssuingCa() = runTest {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val loopback = PrivateNetworkGuardSettings.allowLoopback
+        val explicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
+        try {
+            PrivateNetworkGuardSettings.allowLoopback = true
+            val base = "http://127.0.0.1:${server.address.port}"
+            val caKey = generateKey("x509-status-ca")
+            val (ca, credential) = x5cJwtUnderRoot(caKey, "$base/active")
+            val otherCaKey = generateKey("other-x509-status-ca", KeySpec.Rsa(2048))
+            val (otherCa, otherCredential) = x5cJwtUnderRoot(otherCaKey, "$base/active")
+            val (_, withoutEku) = x5cJwtUnderRoot(caKey, "$base/no-eku")
+            val (_, w3cCredential) = x5cJwtUnderRoot(caKey, "$base/active", w3c = true)
+            val (_, w3cWithoutEku) = x5cJwtUnderRoot(caKey, "$base/no-eku", w3c = true)
+            val (_, w3cOtherCa) = x5cJwtUnderRoot(otherCaKey, "$base/active", w3c = true)
+            val statusKey = generateKey("x509-status-leaf")
+            for ((path, withEku) in listOf("active" to true, "no-eku" to false)) {
+                val certificate = X509CertificateUtil.createCertificate(caKey, ca, sigAlg) {
+                    subjectDn = "CN=Status signer"
+                    subjectPublicKey(statusKey)
+                    if (withEku) extensionExtendedKeyUsage { addKeyUsage("1.3.6.1.5.5.7.3.45") }
+                }
+                serveStatus(server, "$base/$path", statusKey, certificate)
+                if (withEku) {
+                    val bitstringUri = "$base/bitstring"
+                    val fixture = StatusTestIssuer.create(bitstringUri)
+                    val claims = Json.parseToJsonElement(
+                        CompactJws.decodeUnverified(fixture.w3cList()).payload.decodeToString(),
+                    ).jsonObject
+                    val vc = claims.getValue("vc").jsonObject
+                    val issuer = JsonPrimitive("https://status.example")
+                    val payload = JsonObject(claims + mapOf(
+                        "iss" to issuer,
+                        "vc" to JsonObject(vc + ("issuer" to issuer)),
+                    ))
+                    serveSignedStatus(server, bitstringUri, statusKey, certificate, "vc+jwt", payload)
+                }
+            }
+            server.start()
+
+            val trusted = X509TrustPolicy(listOf(ca.encodedPem, otherCa.encodedPem))
+            val bitstringUri = "$base/bitstring"
+            // Prove the X.509 authorizer would accept this W3C signer if routed to it.
+            val x509Authorizer = delegatedStatusSignerAuthorizer(ca.encodedPem)
+            val configuredW3cAuthority = PolicyExecutionContext(mapOf(
+                PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER to StatusListSignerAuthorizer { request ->
+                    request.statusListUri == bitstringUri && x509Authorizer.authorize(request)
+                },
+            ))
+            val explicitW3c = StatusPolicy(W3CStatusPolicyAttribute(value = 0u, purpose = "revocation", type = "BitstringStatusList"))
+            val explicitIetf = StatusPolicy(IETFStatusPolicyAttribute(value = 0u))
+            val automatic = StatusPolicy()
+            for (ietfUri in listOf(null, "$base/active")) {
+                val (_, w3cStatusCredential) = x5cJwtUnderRoot(caKey, ietfUri, w3c = true, w3cStatusUri = bitstringUri)
+                val evidence = mutableListOf<VerifiedStatusSignerTrust>()
+                trusted.verifyWithStatusSignerTrust(
+                    w3cStatusCredential, PolicyExecutionContext.Empty, true, evidence::add,
+                ).getOrThrow()
+                assertEquals(1, evidence.size)
+                if (ietfUri != null) {
+                    explicitIetf.verifyWithStatusSignerTrust(
+                        w3cStatusCredential, PolicyExecutionContext.Empty, evidence,
+                    ).getOrThrow()
+                    assertFalse(automatic.verify(w3cStatusCredential, configuredW3cAuthority).isSuccess)
+                }
+                for ((mode, policy) in listOf("explicit W3C" to explicitW3c, "automatic" to automatic)) {
+                    val denied = policy.verifyWithStatusSignerTrust(
+                        w3cStatusCredential, PolicyExecutionContext.Empty, evidence,
+                    )
+                    assertFalse(denied.isSuccess, "$mode let IETF signer trust authorize W3C (IETF entry: ${ietfUri != null})")
+                    policy.verifyWithStatusSignerTrust(w3cStatusCredential, configuredW3cAuthority, evidence).getOrThrow()
+                }
+            }
+            val credentialLeaf = CompactJws.decodeUnverified(requireNotNull(credential.signed))
+                .protectedHeader.getValue("x5c").jsonArray.single().jsonPrimitive.content
+            val pinned = X509TrustPolicy(listOf(credentialLeaf, ca.encodedPem))
+            val wrongCa = X509TrustPolicy(listOf(otherCa.encodedPem))
+            val result = Verifier2SessionCredentialPolicyValidation.validateCredentialPolicies(
+                Verification2Session.DefinedVerificationPolicies(
+                    vc_policies = VCPolicyList(listOf(CredentialSignaturePolicy(), StatusPolicy())),
+                    specific_vc_policies = mapOf(
+                        "pid" to VCPolicyList(listOf(trusted)),
+                        "w3c" to VCPolicyList(listOf(trusted)),
+                        "pinned" to VCPolicyList(listOf(pinned)),
+                        "wrong-ca" to VCPolicyList(listOf(wrongCa)),
+                    ),
+                ),
+                mapOf(
+                    "pid" to listOf(credential, otherCredential, withoutEku),
+                    "w3c" to listOf(w3cCredential, w3cOtherCa, w3cWithoutEku),
+                    "pinned" to listOf(credential),
+                    "wrong-ca" to listOf(credential),
+                    "without-trust" to listOf(credential),
+                ),
+            )
+            assertTrue(result.vcPolicies.filter { it.policy is CredentialSignaturePolicy }.all { it.success })
+            val jwtQueries = listOf("pid", "w3c")
+            for (query in jwtQueries) {
+                val trustResults = result.specificVcPolicies.getValue(query)
+                assertEquals(listOf(true, true, true), trustResults.map { it.success }, query)
+            }
+            val statuses = result.vcPolicies.filter { it.queryId in jwtQueries && it.policy is StatusPolicy }
+            assertEquals(
+                jwtQueries.associateWith { listOf(true, false, false) },
+                jwtQueries.associateWith { query -> statuses.filter { it.queryId == query }.map { it.success } },
+                statuses.toString(),
+            )
+            assertTrue(result.specificVcPolicies.getValue("pinned").single().success)
+            assertFalse(result.specificVcPolicies.getValue("wrong-ca").single().success)
+            for (query in listOf("pinned", "wrong-ca", "without-trust")) {
+                assertFalse(result.vcPolicies.single { it.queryId == query && it.policy is StatusPolicy }.success, query)
+            }
+        } finally {
+            server.stop(0)
+            if (explicit) PrivateNetworkGuardSettings.allowLoopback = loopback
+            else PrivateNetworkGuardSettings.clearAllowLoopbackChoice()
+        }
+    }
+
+    @Test
     fun leafOnlyStatusSignerUsesTheEtsiDecisionForItsOwnCredential() = runTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         val loopback = PrivateNetworkGuardSettings.allowLoopback
@@ -315,8 +439,8 @@ class Verifier2SessionCredentialPolicyValidationTest {
             PrivateNetworkGuardSettings.allowLoopback = true
             val uri = "http://127.0.0.1:${server.address.port}/status"
             val caKey = generateKey("issuing-ca")
-            val (ca, credential) = x5cSdJwtUnderRoot(caKey, uri)
-            val (otherCa, otherCredential) = x5cSdJwtUnderRoot(statusUri = uri)
+            val (ca, credential) = x5cJwtUnderRoot(caKey, uri)
+            val (otherCa, otherCredential) = x5cJwtUnderRoot(statusUri = uri)
             val statusKey = generateKey("status-signer")
             val statusLeaf = X509CertificateUtil.createCertificate(caKey, ca, sigAlg) {
                 subjectDn = "CN=Status signer"
@@ -380,10 +504,10 @@ class Verifier2SessionCredentialPolicyValidationTest {
         try {
             PrivateNetworkGuardSettings.allowLoopback = true
             val uri = "http://127.0.0.1:${server.address.port}/status"
-            val (issuance, pid) = x5cSdJwtUnderRoot(statusUri = uri)
+            val (issuance, pid) = x5cJwtUnderRoot(statusUri = uri)
             val revocationKey = generateKey("revocation-ca")
-            val (revocation, _) = x5cSdJwtUnderRoot(revocationKey)
-            val (other, _) = x5cSdJwtUnderRoot()
+            val (revocation, _) = x5cJwtUnderRoot(revocationKey)
+            val (other, _) = x5cJwtUnderRoot()
             val statusKey = generateKey("status-signer")
             val statusLeaf = X509CertificateUtil.createCertificate(revocationKey, revocation, sigAlg) {
                 subjectDn = "CN=Status signer"
@@ -392,11 +516,11 @@ class Verifier2SessionCredentialPolicyValidationTest {
             serveStatus(server, uri, statusKey, statusLeaf)
             val issuerKey = generateKey("pid-issuer")
             val sameKeyUri = "$uri/issuer-key"
-            val (sameKeyCa, sameKeyPid) = x5cSdJwtUnderRoot(statusUri = sameKeyUri, signerKey = issuerKey)
+            val (sameKeyCa, sameKeyPid) = x5cJwtUnderRoot(statusUri = sameKeyUri, signerKey = issuerKey)
             val issuerChain = sameKeyPid.verifiedIssuerTrustMaterial() as IssuerTrustMaterial.CertificateChain
             serveStatus(server, sameKeyUri, issuerKey, X509CertificateUtil.parseCertificatePem(issuerChain.pemChain.single()))
             val noExpiryUri = "$uri/no-expiry"
-            val (noExpiryCa, noExpiryPid) = x5cSdJwtUnderRoot(statusUri = noExpiryUri)
+            val (noExpiryCa, noExpiryPid) = x5cJwtUnderRoot(statusUri = noExpiryUri)
             serveStatus(server, noExpiryUri, statusKey, statusLeaf, includeExpiry = false)
             server.start()
 
@@ -425,7 +549,7 @@ class Verifier2SessionCredentialPolicyValidationTest {
             check(pidList(issuance, revocation, other, withdrawn = true), false)
             check(pidList(sameKeyCa, revocation, other), false, sameKeyPid)
             check(pidList(noExpiryCa, revocation, other), false, noExpiryPid)
-            val (noReferenceCa, noReferencePid) = x5cSdJwtUnderRoot()
+            val (noReferenceCa, noReferencePid) = x5cJwtUnderRoot()
             check(pidList(noReferenceCa, revocation, other), false, noReferencePid, statusPolicy = StatusPolicy())
             check(pidList(issuance, revocation, other, nextUpdate = "2026-02-01T00:00:00Z"), false, allowStale = true)
         } finally {
@@ -444,9 +568,9 @@ class Verifier2SessionCredentialPolicyValidationTest {
             PrivateNetworkGuardSettings.allowLoopback = true
             val uri = "http://127.0.0.1:${server.address.port}/mdoc"
             val issuanceKey = generateKey("issuance-ca")
-            val (issuance, _) = x5cSdJwtUnderRoot(issuanceKey)
+            val (issuance, _) = x5cJwtUnderRoot(issuanceKey)
             val revocationKey = generateKey("revocation-ca")
-            val (revocation, _) = x5cSdJwtUnderRoot(revocationKey)
+            val (revocation, _) = x5cJwtUnderRoot(revocationKey)
             val statusKey = generateKey("status-key")
             val statusLeaf = X509CertificateUtil.createCertificate(revocationKey, revocation, sigAlg) {
                 subjectDn = "CN=Status signer"
@@ -597,61 +721,92 @@ class Verifier2SessionCredentialPolicyValidationTest {
     private suspend fun serveStatus(
         server: HttpServer, uri: String, statusKey: Key, statusLeaf: X509Certificate, includeExpiry: Boolean = true,
     ) {
+        val payload = buildJsonObject {
+            put("sub", uri)
+            put("iat", Clock.System.now().epochSeconds)
+            if (includeExpiry) put("exp", Clock.System.now().epochSeconds + 600)
+            putJsonObject("status_list") {
+                put("bits", 1)
+                put("lst", "eJxjAAAAAQAB") // zlib-compressed 0x00
+            }
+        }
+        serveSignedStatus(server, uri, statusKey, statusLeaf, "statuslist+jwt", payload)
+    }
+
+    private suspend fun serveSignedStatus(
+        server: HttpServer, uri: String, statusKey: Key, statusLeaf: X509Certificate, type: String, payload: JsonObject,
+    ) {
         val token = CompactJws.sign(
-            payload = buildJsonObject {
-                put("sub", uri)
-                put("iat", kotlin.time.Clock.System.now().epochSeconds)
-                if (includeExpiry) put("exp", kotlin.time.Clock.System.now().epochSeconds + 600)
-                putJsonObject("status_list") {
-                    put("bits", 1)
-                    put("lst", "eJxjAAAAAQAB") // zlib-compressed 0x00
-                }
-            }.toString().encodeToByteArray(),
+            payload = payload.toString().encodeToByteArray(),
             key = statusKey,
             algorithm = JwsAlgorithm.ES256,
             protectedHeader = buildJsonObject {
-                put("typ", "statuslist+jwt")
+                put("typ", type)
                 putJsonArray("x5c") { add(Base64.encode(statusLeaf.encodedDer.toByteArray())) }
             },
         ).encodeToByteArray()
         server.createContext(java.net.URI(uri).path) { exchange ->
-            exchange.responseHeaders.add("Content-Type", "application/statuslist+jwt")
+            exchange.responseHeaders.add("Content-Type", "application/$type")
             exchange.sendResponseHeaders(200, token.size.toLong())
             exchange.responseBody.use { it.write(token) }
         }
     }
 
-    private suspend fun generateKey(id: String) = runtime.generateSoftwareKey(
+    private suspend fun generateKey(id: String, spec: KeySpec = KeySpec.Ec(EcCurve.P256)) = runtime.generateSoftwareKey(
         GenerateSoftwareKeyRequest(
             id = KeyId(id),
-            spec = KeySpec.Ec(EcCurve.P256),
+            spec = spec,
             usages = setOf(KeyUsage.SIGN, KeyUsage.VERIFY),
         )
     )
 
-    /** An SD-JWT VC signed by a leaf certificate in its `x5c`, issued under a fresh root CA (returned first). */
-    private suspend fun x5cSdJwtUnderRoot(
+    /** A JWT credential with a leaf-only `x5c` and its issuing CA. */
+    private suspend fun x5cJwtUnderRoot(
         rootKey: Key? = null,
         statusUri: String? = null,
         vct: String = "https://issuer.example/identity-credential",
         signerKey: Key? = null,
         invalidSignature: Boolean = false,
+        w3c: Boolean = false,
+        w3cStatusUri: String? = null,
     ): Pair<X509Certificate, DigitalCredential> {
         val issuerKey = rootKey ?: generateKey("root-key")
-        val root = X509CertificateUtil.createSelfSignedCertificate(issuerKey, sigAlg) {
+        val issuerSignatureAlgorithm = if (issuerKey.spec is KeySpec.Rsa) {
+            SignatureAlgorithm.RsaPkcs1(DigestAlgorithm.SHA_256)
+        } else {
+            sigAlg
+        }
+        val root = X509CertificateUtil.createSelfSignedCertificate(issuerKey, issuerSignatureAlgorithm) {
             subjectDn = "CN=Root CA"
             extensionBasicConstraints { cA = true }
         }
         val key = signerKey ?: generateKey("issuer-key")
-        val certificate = X509CertificateUtil.createCertificate(issuerKey, root, sigAlg) {
+        val certificate = X509CertificateUtil.createCertificate(issuerKey, root, issuerSignatureAlgorithm) {
             subjectDn = "CN=Credential issuer"
             subjectPublicKey(key)
             extensionSan { addDnsName("issuer.example") }
         }
         val payload = buildJsonObject {
             put("iss", "https://issuer.example")
-            put("vct", vct)
-            put("_sd_alg", "sha-256")
+            if (w3c) {
+                putJsonObject("vc") {
+                    putJsonArray("@context") { add("https://www.w3.org/2018/credentials/v1") }
+                    putJsonArray("type") { add("VerifiableCredential") }
+                    put("issuer", "https://issuer.example")
+                    w3cStatusUri?.let { uri ->
+                        putJsonObject("credentialStatus") {
+                            put("id", "$uri#0")
+                            put("type", "BitstringStatusListEntry")
+                            put("statusPurpose", "revocation")
+                            put("statusListIndex", "0")
+                            put("statusListCredential", uri)
+                        }
+                    }
+                }
+            } else {
+                put("vct", vct)
+                put("_sd_alg", "sha-256")
+            }
             statusUri?.let {
                 putJsonObject("status") {
                     putJsonObject("status_list") {
@@ -666,10 +821,11 @@ class Verifier2SessionCredentialPolicyValidationTest {
             key = if (invalidSignature) generateKey("unrelated-key") else key,
             algorithm = JwsAlgorithm.ES256,
             protectedHeader = buildJsonObject {
-                put("typ", "dc+sd-jwt")
+                put("typ", if (w3c) "JWT" else "dc+sd-jwt")
                 put("x5c", JsonArray(listOf(JsonPrimitive(Base64.encode(certificate.encodedDer.toByteArray())))))
             },
         )
+        if (w3c) return root to CredentialParser.parseOnly(signed)
         return root to SdJwtCredential(
             dmtype = CredentialDetectorTypes.SDJWTVCSubType.sdjwtvc,
             credentialData = payload,

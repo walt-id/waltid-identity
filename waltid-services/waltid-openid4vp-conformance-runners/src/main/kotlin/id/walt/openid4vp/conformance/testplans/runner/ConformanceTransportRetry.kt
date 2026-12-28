@@ -1,6 +1,7 @@
 package id.walt.openid4vp.conformance.testplans.runner
 
 import id.walt.openid4vp.conformance.testplans.http.SuiteReachedTerminalBeforeReady
+import id.walt.openid4vp.conformance.testplans.http.conformanceGatewayStatuses
 import id.walt.openid4vp.conformance.testplans.httpdata.TestLogEntry
 import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
 import kotlinx.coroutines.CancellationException
@@ -12,7 +13,7 @@ import kotlinx.serialization.json.intOrNull
  * Decides when a conformance module failed because the tunnel or the socket died, rather than
  * because the wallet or verifier produced a verdict.
  *
- * A Cloudflare Quick Tunnel can answer 502, 503, 504, or 525 before the local service handles the
+ * A Cloudflare Quick Tunnel can answer 502, 503, 504, 522, or 525 before the local service handles the
  * request. The
  * suite then records that status as the HTTP result it observed (`actual` on a failed check, or
  * `response_status_code` on the HTTP line), and the verifier session stays
@@ -26,8 +27,6 @@ import kotlinx.serialization.json.intOrNull
  * finished is not retried.
  */
 internal object ConformanceTransportRetry {
-    private val gatewayStatuses = setOf(502, 503, 504, 525)
-
     fun unusedVerifierAfterGateway(
         verifierStatus: VerificationSessionStatus?,
         passed: Boolean,
@@ -60,7 +59,7 @@ internal object ConformanceTransportRetry {
      * True when the suite aborted a module before a verdict because the tunnel returned a gateway
      * status.
      *
-     * `INTERRUPTED` plus `502`, `503`, `504`, or `525` on `response_status_code` or `actual` is the shape
+     * `INTERRUPTED` plus `502`, `503`, `504`, `522`, or `525` on `response_status_code` or `actual` is the shape
      * the issuer and VCI wallet observe (often a credential-issuer metadata fetch). A module that
      * finished, including a negative test that failed its assertion, is not retried.
      */
@@ -85,6 +84,6 @@ internal object ConformanceTransportRetry {
     private fun isGatewayStatus(value: JsonElement?): Boolean {
         val primitive = value as? JsonPrimitive ?: return false
         val status = primitive.intOrNull ?: primitive.content.toIntOrNull()
-        return status in gatewayStatuses
+        return status in conformanceGatewayStatuses
     }
 }

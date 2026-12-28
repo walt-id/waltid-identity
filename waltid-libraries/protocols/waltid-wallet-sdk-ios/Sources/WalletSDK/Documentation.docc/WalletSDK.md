@@ -36,6 +36,7 @@ For optional providers, see [Keychain recovery](https://ios-sdk.docs.walt.id/doc
 
 ### Stored credentials and status
 
+- <doc:MovingWalletData>
 - <doc:CheckingCredentialStatus>
 - ``Wallet/credentialSummaries()``
 - ``Wallet/credential(id:)``

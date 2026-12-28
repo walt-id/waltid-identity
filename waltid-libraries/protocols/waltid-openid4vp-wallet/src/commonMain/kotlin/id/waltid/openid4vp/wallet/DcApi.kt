@@ -1,7 +1,7 @@
 package id.waltid.openid4vp.wallet
 
-import kotlin.time.Clock
 import kotlin.time.Instant
+import kotlin.time.Clock
 import id.waltid.openid4vp.wallet.presentation.requireCurrentPresentationReview
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -10,6 +10,9 @@ import id.walt.openid4vp.clientidprefix.ClientIdTrustConfiguration
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
+import id.waltid.openid4vp.wallet.presentation.requireCurrentRegistration
+import id.waltid.openid4vp.wallet.request.validateRegistrationCertificates
+import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import id.waltid.openid4vp.wallet.response.ResponseEncryption
 import io.ktor.http.URLBuilder
@@ -72,7 +75,30 @@ public data class ResolvedDcApiRequest(
     public val origin: String,
     public val authorizationRequest: AuthorizationRequest,
     public val effectiveClientMetadata: ClientMetadata? = null,
+    public val registrationExpiresAt: Instant? = null,
+    public val recheckRegistrationStatus: (suspend () -> Unit)? = null,
 ) {
+    /** Preserve the published constructor and its Kotlin default-argument entry point. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public constructor(
+        protocol: DcApiRequestProtocol,
+        origin: String,
+        authorizationRequest: AuthorizationRequest,
+        effectiveClientMetadata: ClientMetadata? = null,
+    ) : this(protocol, origin, authorizationRequest, effectiveClientMetadata, null, null)
+
+    /** Preserve registration evidence when a consumer compiled against the older API copies a request. */
+    @Deprecated("Retained for binary compatibility", level = DeprecationLevel.HIDDEN)
+    public fun copy(
+        protocol: DcApiRequestProtocol = this.protocol,
+        origin: String = this.origin,
+        authorizationRequest: AuthorizationRequest = this.authorizationRequest,
+        effectiveClientMetadata: ClientMetadata? = this.effectiveClientMetadata,
+    ): ResolvedDcApiRequest = copy(
+        protocol, origin, authorizationRequest, effectiveClientMetadata,
+        registrationExpiresAt, recheckRegistrationStatus,
+    )
+
     public val holderBindingAudience: String = "origin:$origin"
 
     public val encryptionMetadata: ClientMetadata?
@@ -129,6 +155,7 @@ public object DcApiWallet {
         val resolved = when (requestProtocol) {
             DcApiRequestProtocol.OPENID4VP_V1_UNSIGNED -> {
                 val authorizationRequest = resolveUnsignedRequest(data)
+                ResolvedAuthorizationRequest.Plain(authorizationRequest).validateRegistrationCertificates(trustConfiguration)
                 ResolvedDcApiRequest(
                     protocol = requestProtocol,
                     origin = validatedOrigin,
@@ -168,6 +195,8 @@ public object DcApiWallet {
         idToken: String?,
         clock: Clock,
     ): DcApiCredentialResponse {
+        requireCurrentRegistration(request.registrationExpiresAt, clock.now())
+        request.recheckRegistrationStatus?.invoke()
         val authorizationRequest = request.authorizationRequest
         val checkRelease = authorizationRequest.releaseCheck(clock)
         val members = buildJsonObject {
@@ -201,9 +230,14 @@ public object DcApiWallet {
                 "DC API response builder cannot handle response_mode=$responseMode",
             )
         }
+        checkRelease()
+        requireCurrentRegistration(request.registrationExpiresAt, clock.now())
+        request.recheckRegistrationStatus?.invoke()
+        checkRelease()
+        requireCurrentRegistration(request.registrationExpiresAt, clock.now())
         requireCurrentPresentationReview()
         currentCoroutineContext().ensureActive()
-        return DcApiCredentialResponse(protocol = request.protocol.value, data = data, deliverBefore = checkRelease())
+        return DcApiCredentialResponse(protocol = request.protocol.value, data = data, deliverBefore = listOfNotNull(checkRelease(), request.registrationExpiresAt).minOrNull())
     }
 
     /** OpenID4VP protocol errors are fulfilled DC API responses, not transport failures. */
@@ -299,28 +333,39 @@ public object DcApiWallet {
         origin: String,
         trustConfiguration: ClientIdTrustConfiguration,
     ): ResolvedDcApiRequest {
+        fun validatePlatformRequest(resolved: ResolvedAuthorizationRequest) {
+            requireExpectedOrigin(resolved.authorizationRequest, origin)
+            validateAuthorizationRequest(resolved.authorizationRequest)
+        }
+
         require(data["request_uri"] == null || data["request_uri"] == JsonNull) {
             "Signed DC API requests must not fetch a Request Object from request_uri"
         }
         AuthorizationRequestResolver.dcApiRequestTypeError(data, protocol, origin)?.let { throw it }
         val resolved = if (protocol == DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED) {
+            // Once a signer is authenticated, a failed registration must not select a different signer.
             AuthorizationRequestResolver.resolveMultisignedRequestObject(
                 request = requireNotNull(data["request"] as? JsonObject) { "Expected a General JSON JWS object" },
                 trustConfiguration = trustConfiguration,
-            )
+            ).also(::validatePlatformRequest).validateRegistrationCertificates(trustConfiguration)
         } else {
             val requestObject = data["request"]?.jsonPrimitive?.contentOrNull
             require(!requestObject.isNullOrBlank()) {
                 "openid4vp-v1-signed must contain a Request Object"
             }
-            AuthorizationRequestResolver.resolveInlineRequestObject(requestObject, trustConfiguration)
+            AuthorizationRequestResolver.resolveInlineRequestObject(
+                requestObject = requestObject,
+                trustConfiguration = trustConfiguration,
+                validateAuthenticatedRequest = ::validatePlatformRequest,
+            )
         }
-        requireExpectedOrigin(resolved.authorizationRequest, origin)
         return ResolvedDcApiRequest(
             protocol = protocol,
             origin = origin,
             authorizationRequest = resolved.authorizationRequest,
             effectiveClientMetadata = resolved.effectiveClientMetadata,
+            registrationExpiresAt = resolved.client.registrationExpiresAt,
+            recheckRegistrationStatus = resolved.client.recheckRegistrationStatus,
         )
     }
 

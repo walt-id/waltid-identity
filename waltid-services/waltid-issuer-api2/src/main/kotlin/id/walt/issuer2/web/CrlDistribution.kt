@@ -1,5 +1,6 @@
 package id.walt.issuer2.web
 
+import id.walt.commons.web.plugins.publicCorsRoute
 import id.walt.issuer2.config.CrlDistributionConfig
 import id.walt.issuer2.service.crl.CrlDistributionService
 import io.github.smiley4.ktoropenapi.get
@@ -41,7 +42,7 @@ internal fun Application.installCrlDistribution(
     routing {
         for (point in config.points) {
             val disposition = ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, point.name)
-            get("/crl/${point.name}", {
+            publicCorsRoute("/crl/${point.name}").get({
                 summary = "Download the current signed certificate revocation list"
                 request {
                     headerParameter<String>(HttpHeaders.IfNoneMatch) {

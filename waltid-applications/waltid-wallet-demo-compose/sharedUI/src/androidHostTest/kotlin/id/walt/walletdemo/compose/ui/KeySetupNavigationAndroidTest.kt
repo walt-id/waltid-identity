@@ -1,6 +1,9 @@
 package id.walt.walletdemo.compose.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.StateRestorationTester
@@ -21,6 +24,9 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTextInput
+import id.walt.walletdemo.compose.logic.InMemoryDemoPinStore
+import id.walt.walletdemo.compose.logic.WalletDemoController
+import id.walt.walletdemo.compose.logic.WalletSessionState
 import id.walt.walletdemo.compose.logic.WalletDemoProviderChoice
 import id.walt.walletdemo.compose.logic.WalletDemoProviderDescriptor
 import id.walt.walletdemo.compose.logic.WalletDemoProviderDraft
@@ -35,6 +41,7 @@ import id.walt.walletdemo.compose.logic.WalletDemoUiState
 import id.walt.walletdemo.compose.logic.DemoBiometricAvailability
 import id.walt.walletdemo.compose.logic.DemoBiometricKind
 import id.walt.walletdemo.compose.ui.screens.WalletProviderSetupScreen
+import id.walt.walletdemo.compose.ui.screens.WalletScreen
 import id.walt.walletdemo.compose.ui.screens.SettingsScreen
 import id.walt.walletdemo.compose.ui.screens.IdentitySetupScreen
 import kotlin.test.Test
@@ -200,14 +207,16 @@ class KeySetupNavigationAndroidTest {
             biometricAvailability = DemoBiometricAvailability.Unavailable, biometricKind = DemoBiometricKind.FaceId) }
         onNodeWithTag("wallet.keySetupEdit.Approval").assertTextContains(biometric.title)
         onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()
-        onNodeWithText("Face ID is unavailable. Check this app’s Face ID access in Settings.").performScrollToContent(this).assertIsDisplayed()
+        onNodeWithText("Face ID is unavailable. Check this app’s Face ID access in Settings.").assertIsDisplayed()
+        onNodeWithTag("wallet.biometricOpenSettings").assertIsDisplayed()
         restoration.emulateSaveAndRestore()
         onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsNotEnabled()
-        onNodeWithTag("wallet.keySetupEdit.Approval").performClick()
+        onNodeWithTag("wallet.keySetupEdit.Approval").performScrollToContent(this).performClick()
         onNodeWithTag(WalletUiTestTags.keySetupChoice("Approval", 0)).performScrollToContent(this).performClick()
         onNodeWithText("Done").performClick()
         restoration.emulateSaveAndRestore()
         onNodeWithTag("wallet.keySetupEdit.Approval").assertTextContains(unprotected.approval.title)
+        onNodeWithTag("wallet.biometricOpenSettings").assertDoesNotExist()
         onNodeWithTag(WalletUiTestTags.KeySetupContinue).assertIsEnabled().performClick()
         kotlin.test.assertEquals("none-handle", submitted)
     }
@@ -398,17 +407,74 @@ class KeySetupNavigationAndroidTest {
     }
 
     @Test
-    fun emptyOptionsStillShowProviderFailureAndAllowRefresh() = runAndroidComposeUiTest<ComponentActivity> {
+    fun returningFromImportPreservesTheSelectedRecoveryKey() = runAndroidComposeUiTest<ComponentActivity> {
+        fun choice(id: String) = WalletDemoKeyChoice(id, id, "Details for $id")
+        fun option(id: String) = WalletDemoKeySetupOption(id, choice(id), choice("native"), choice("none"), restoring = id.startsWith("restore:"))
+        val setup = WalletDemoIdentitySetup.Choose(listOf(option("new"), option("restore:prior")))
+        val state = WalletDemoUiState(session = WalletSessionState.IdentitySetup(setup))
+        val controller = WalletDemoController(WalletUiTestWallet(), InMemoryDemoPinStore())
+        setContent {
+            CompositionLocalProvider(LocalWalletMigration provides { _, close ->
+                Button(onClick = close) { Text("Cancel import") }
+            }) { WalletScreen(controller, state) }
+        }
+        onNodeWithTag("wallet.keySetupEdit.Recovery").performClick()
+        onNodeWithTag(WalletUiTestTags.keySetupChoice("Recovery", 1)).performScrollToContent(this).performClick()
+        onNodeWithTag(WalletUiTestTags.KeySetupContinue).performClick()
+        onNodeWithTag("wallet.keySetupEdit.Recovery").assertTextContains("restore:prior")
+        onNodeWithTag("wallet.onboardingImport").performScrollToContent(this).performClick()
+        onNodeWithText("Cancel import").performClick()
+        onNodeWithTag("wallet.onboardingImport").assertTextContains("Choose an encrypted file")
+        onNodeWithTag("wallet.keySetupEdit.Recovery").assertTextContains("restore:prior")
+        onNodeWithText("Restore signing key").assertIsEnabled()
+    }
+
+    @Test
+    fun importSummaryReflectsTheLastConfirmedRestore() = runAndroidComposeUiTest<ComponentActivity> {
+        val restoration = StateRestorationTester(this)
+        var result: WalletImportSummary? = null
+        restoration.setContent {
+            IdentitySetupScreen(WalletDemoIdentitySetup.Choose(emptyList()), null, { _, _ -> }, {}, {}, {},
+                migration = { onRestored, close ->
+                    Button(onClick = {
+                        result?.let(requireNotNull(onRestored))
+                        close()
+                    }) { Text("Return") }
+                })
+        }
+        val row = onNodeWithTag("wallet.onboardingImport")
+        fun finish(summary: WalletImportSummary?, expected: String) {
+            result = summary
+            row.performScrollToContent(this).performClick()
+            onNodeWithText("Return").performClick()
+            row.assertTextContains(expected)
+        }
+        row.assertTextContains("Choose an encrypted file")
+        finish(WalletImportSummary(1, 0, null), "1 credential restored")
+        finish(WalletImportSummary(2, 0, 2), "2 credentials restored · 2 transactions added")
+        finish(WalletImportSummary(0, 1, null), "1 awaiting reissuance")
+        finish(WalletImportSummary(0, 0, 0), "No new transactions")
+        finish(WalletImportSummary(0, 0, null), "No new credentials restored")
+        finish(WalletImportSummary(1, 2, 1), "1 restored · 2 awaiting reissuance · 1 transaction added")
+        restoration.emulateSaveAndRestore()
+        finish(null, "1 restored · 2 awaiting reissuance · 1 transaction added")
+    }
+
+    @Test
+    fun emptyOptionsStillAllowRefreshAndImport() = runAndroidComposeUiTest<ComponentActivity> {
         var refreshed = false
         setContent {
             IdentitySetupScreen(WalletDemoIdentitySetup.Choose(emptyList(), recoveryUnavailableReasons = listOf("Sign in to your backup provider.")),
-                null, { _, _ -> }, {}, {}, { refreshed = true })
+                null, { _, _ -> }, {}, {}, { refreshed = true },
+                migration = { onRestored, _ -> if (onRestored != null) Text("Choose file") })
         }
         onNodeWithText("Sign in to your backup provider.").assertIsDisplayed()
         onAllNodesWithText("Check again").assertCountEquals(0)
         onNodeWithText("Try again").performClick()
         kotlin.test.assertTrue(refreshed)
         onAllNodesWithText("Continue").assertCountEquals(0)
+        onNodeWithTag("wallet.onboardingImport").performScrollToContent(this).performClick()
+        onNodeWithText("Choose file").assertIsDisplayed()
     }
 
     @Test

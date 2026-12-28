@@ -1,5 +1,6 @@
 package id.walt.wallet2.data
 
+import id.waltid.openid4vci.wallet.credential.CredentialIssuanceTarget
 import id.walt.errors.ClientRequestException
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto.keys.Key
@@ -206,6 +207,26 @@ data class Wallet(
      * decision, both checks must pass at receipt. Reattach the policy after restoring a wallet.
      */
     fun attachReceiptTrust(policy: CredentialReceiptTrust?): Wallet = apply { receiptTrust = policy }
+
+    /** Session-specific storage for an issuance linked to a durable wallet operation. */
+    interface IssuanceDelivery {
+        /** Bind the first grant and return the targets still owed to this operation on later grants. */
+        fun outstandingTargets(granted: Set<CredentialIssuanceTarget>): Set<CredentialIssuanceTarget>
+        /** Reject the entire response before staging or replaying it. */
+        suspend fun validate(entries: List<StoredCredential>)
+        /** Confirm writes even when a later holder deletion removed the card. */
+        suspend fun committedIds(deliveryId: String): Set<String>
+        /** Persist a validated entry and checkpoint the operation before returning. */
+        suspend fun store(deliveryId: String, entry: StoredCredential, completes: CredentialIssuanceTarget?)
+    }
+
+    internal var issuanceDelivery: (String) -> IssuanceDelivery? = { null }
+        private set
+
+    /** Resolve linked deliveries from the actual session, independently of editable metadata. */
+    fun attachIssuanceDelivery(resolve: (String) -> IssuanceDelivery?): Wallet = apply {
+        issuanceDelivery = resolve
+    }
 
     /** Attach a runtime wallet-provider service without persisting it in the wallet model. */
     fun attachKeyAttestationProvider(provider: KeyAttestationProvider): Wallet = apply {
