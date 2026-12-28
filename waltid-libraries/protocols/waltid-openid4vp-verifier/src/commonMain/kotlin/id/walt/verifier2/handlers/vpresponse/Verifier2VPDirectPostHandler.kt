@@ -123,9 +123,6 @@ object Verifier2VPDirectPostHandler {
                     .groupBy { it.docType }
                     .mapValues { (_, docs) -> docs.map { doc -> coseCompliantCbor.encodeToHexString(doc) } }
 
-                //println("Device response: $deviceResponse")
-
-
                 Presentation(Json.encodeToString(virtualVpToken), null)
             } else {
                 require(responseMode in OpenID4VPResponseMode.DC_API_RESPONSES) { "Used body response, but responseMode is not for DC API" }
@@ -419,7 +416,7 @@ object Verifier2VPDirectPostHandler {
             // response so the wallet knows the presentation was not accepted.
             // Per §1298, the response body MAY also include a redirect_uri for the error page
             // so the wallet can redirect the user to an appropriate error page on the verifier's site.
-            log.debug { "Presentation rejected, responding 400: ${e.message}" }
+            log.debug { "Presentation rejected for session ${verificationSession.id}, responding 400" }
             val errorBody = buildMap {
                 put("error", "invalid_request")
                 put("error_description", "Invalid presentation response")
@@ -434,7 +431,7 @@ object Verifier2VPDirectPostHandler {
             // invalid_request, as this handler previously did for every internal failure, blames the
             // wallet for the verifier's outage and forecloses the retry.
             // The engine already logged the failure type under the errorId in e.message.
-            log.warn { "Verification unavailable, responding 503: ${e.message}" }
+            log.warn { "Verification unavailable, responding 503 (errorId=${e.errorId})" }
             call.respondTemporarilyUnavailable(verificationSession, e, beforeRespond)
         } catch (e: Exception) {
             // Parsing failures are client errors. Keep parser classes and submitted values out of
@@ -578,6 +575,7 @@ object Verifier2VPDirectPostHandler {
         // Parse vp_token
         val phaseStart = TimeSource.Monotonic.markNow()
         val vpTokenContents = parseVpToken(vpTokenString)
+        log.trace { "Parsed vp_token for session ${session.id} (chars=${vpTokenString.length}, queries=${vpTokenContents.size})" }
         val afterVpToken = phaseStart.elapsedNow()
         // Start the attempt before validation can emit any callback.
         session.updateSession(SessionEvent.attempted_presentation) {
@@ -736,7 +734,7 @@ object Verifier2VPDirectPostHandler {
     fun parseVpToken(vpTokenString: String): ParsedVpToken = try {
         Json.Default.decodeFromString(vpTokenString)
     } catch (e: Exception) {
-        log.info { "Could not parse vp_token" }
+        log.info { "Could not parse vp_token (chars=${vpTokenString.length}, exception=${e::class.simpleName})" }
         Verifier2Response.Verifier2Error.MALFORMED_VP_TOKEN.throwAsError()
     }
 

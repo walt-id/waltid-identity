@@ -41,3 +41,11 @@ the current Swift facade remains correct.
   opt-out and failure. Swift reads the current session synchronously from
   thread-safe storage. Kotlin also supports suspending that lookup. Both expose
   the same explicit proof-key decisions through `keyAttestation`.
+
+- 2026-12-17: `PresentationConfiguration.transactionDataProfilesLoader` lets the Compose
+  hosts defer profile retrieval until presentation, keeping wallet startup local.
+  The Swift facade continues to accept its existing static transaction-data
+  profile list. Host applications control how that list is obtained; an async
+  discovery API for the Swift facade is deferred. This callback adds no new
+  credential or consent behavior to mirror, and requests for unknown profile
+  types continue to fail closed.

@@ -1,5 +1,9 @@
 package id.walt.walletdemo.compose.logic
 
+import id.walt.wallet2.mobile.identity.SigningIdentityConfiguration
+import id.walt.wallet2.recovery.blockstore.BlockStoreIdentityRecovery
+import id.walt.wallet2.recovery.blockstore.BlockStoreRecoveryMode
+
 import android.content.Context
 import android.net.Uri
 import kotlinx.serialization.json.Json
@@ -22,12 +26,14 @@ import id.walt.wallet2.persistence.keys.KeyUseAuthorizationPrompt
  * @property transactionDataProfilesWarning Set when the accepted transaction data profiles could not
  *   be loaded, in which case the wallet rejects every request carrying `transaction_data`.
  */
-data class AndroidDemoWallet(
+class AndroidDemoWallet(
     val wallet: Wallet,
-    val transactionDataProfilesWarning: String?,
+    private val warningSource: () -> String?,
 ) {
+    val transactionDataProfilesWarning: String? get() = warningSource()
+
     suspend fun bootstrap(signingProtection: WalletDemoSigningProtection): WalletDemoBootstrapResult {
-        val demoWallet = SdkDemoWallet(wallet, transactionDataProfilesWarning)
+        val demoWallet = SdkDemoWallet(wallet, warningSource)
         val availability = demoWallet.signingProtectionAvailability(signingProtection)
         check(availability == WalletDemoSigningProtectionAvailability.Available) {
             "Signing protection is unavailable: $availability"
@@ -55,7 +61,7 @@ suspend fun openAndroidDemoWallet(
     config: DemoWalletConfig = DemoWalletConfig(),
     interactionContextProvider: () -> FragmentActivity? = { null },
 ): AndroidDemoWallet {
-    val transactionDataProfiles = config.resolveDemoTransactionDataProfiles()
+    val transactionDataProfiles = DemoTransactionDataProfiles(config)
     return AndroidDemoWallet(
         wallet = Wallet.open(
             context = context,
@@ -75,23 +81,23 @@ suspend fun openAndroidDemoWallet(
                         cancelText = "Cancel",
                     ),
                 ),
-                signingIdentity = id.walt.wallet2.mobile.identity.SigningIdentityConfiguration(
+                signingIdentity = SigningIdentityConfiguration(
                     recoveryProviders = listOf(
-                        id.walt.wallet2.recovery.blockstore.BlockStoreIdentityRecovery(context, "wallet-demo"),
-                        id.walt.wallet2.recovery.blockstore.BlockStoreIdentityRecovery(context, "wallet-demo",
-                            id.walt.wallet2.recovery.blockstore.BlockStoreRecoveryMode.DeviceTransfer),
+                        BlockStoreIdentityRecovery(context, "wallet-demo"),
+                        BlockStoreIdentityRecovery(context, "wallet-demo",
+                            BlockStoreRecoveryMode.DeviceTransfer),
                     ),
                     alternativeAuthorizations = config.signingProtectionMode.alternativeAuthorizations(),
                 ),
                 issuance = config.issuanceConfiguration(createAndroidDemoWalletProviderPreferences(context, config)),
                 presentation = PresentationConfiguration(
                     verifierTrust = DemoClientIdTrust.configuration,
-                    transactionDataProfiles = transactionDataProfiles.profiles,
+                    transactionDataProfilesLoader = transactionDataProfiles::load,
                     paymentCredentialIssuers = config.paymentCredentialIssuers(),
                 ),
             ),
         ),
-        transactionDataProfilesWarning = transactionDataProfiles.warning,
+        warningSource = { transactionDataProfiles.warning },
     )
 }
 
@@ -100,11 +106,11 @@ fun createAndroidDemoWallet(
     config: DemoWalletConfig = DemoWalletConfig(),
     recovery: AndroidIssuanceRecovery = AndroidIssuanceRecovery(),
     interactionContextProvider: () -> FragmentActivity? = { null },
-): ProximityDemoWallet = lazyAndroidDemoWallet(context, config.walletId) {
+): MobileDemoWallet = lazyAndroidDemoWallet(context, config.walletId) {
     val account = recovery.account(config.walletId)
     val interaction = AndroidIssuanceRecovery.Interaction(interactionContextProvider)
     val created = openAndroidDemoWallet(context.applicationContext, config, interaction::activity)
-    val wallet = SdkDemoWallet(created.wallet, warning = created.transactionDataProfilesWarning,
+    val wallet = SdkDemoWallet(created.wallet, warning = { created.transactionDataProfilesWarning },
         preferredSigningProtection = config.signingProtectionMode.defaultSelection)
     recovery.regular(config.walletId, account, wallet, interaction)
 }
@@ -119,9 +125,9 @@ fun matchesWalletAuthorization(context: Context, walletId: String, redirectUri: 
     return pending.redirectUri == redirectUri && pending.state == state
 }
 
-internal fun lazyAndroidDemoWallet(context: Context, walletId: String, create: suspend () -> ProximityDemoWallet): ProximityDemoWallet {
+internal fun lazyAndroidDemoWallet(context: Context, walletId: String, create: suspend () -> MobileDemoWallet): MobileDemoWallet {
     val preferences = context.applicationContext.getSharedPreferences("wallet-browser-issuance", Context.MODE_PRIVATE)
-    return LazyProximityDemoWallet(
+    return LazyMobileDemoWallet(
         readAuthorization = { preferences.getString(walletId, null) },
         writeAuthorization = { value -> check(preferences.edit().putString(walletId, value).commit()) { "Could not save browser issuance" } },
         createWallet = create,

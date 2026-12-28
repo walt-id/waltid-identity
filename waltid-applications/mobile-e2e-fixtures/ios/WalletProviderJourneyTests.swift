@@ -55,7 +55,7 @@ final class WalletProviderJourneyTests: XCTestCase {
             XCTAssertTrue(sessionInput.waitForExistence(timeout: 10))
             let board = UIPasteboard.general
             board.setItems([["public.utf8-plain-text": provider.session]],
-                           options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(30)])
+                           options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
             defer { board.items = [] }
             sessionInput.press(forDuration: 1)
             let paste = app.menuItems["Paste"].firstMatch

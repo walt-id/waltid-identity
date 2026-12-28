@@ -51,7 +51,13 @@ class StatusCredentialTestServer(private val cacheControl: String? = null) {
                 )
             )
             credentials = credentials + ("signature" to listOf(tamperedStatusCredential(credentials)))
-            credentials = credentials + ("authorization" to listOf(unauthorizedStatusCredential(credentials)))
+            val defaultAuthorizationFixture = credentials.values.flatten()
+                .first { it.data is SingleStatusResourceData && it.data.valid }
+            credentials = credentials + ("authorization" to listOf(unauthorizedStatusCredential(defaultAuthorizationFixture)))
+            val bitstring = credentials.getValue("bitstringstatuslist").single { it.id == "bitstringstatuslist-unrevoked" }
+            credentials = credentials + ("bitstring-authorization" to listOf(
+                unauthorizedStatusCredential(bitstring, "bitstring-status-list-independent-signer"),
+            ))
 
             previousLoopback = PrivateNetworkGuardSettings.allowLoopback
             previousLoopbackExplicit = PrivateNetworkGuardSettings.allowLoopbackExplicit
@@ -209,11 +215,10 @@ class StatusCredentialTestServer(private val cacheControl: String? = null) {
     }
 
     private suspend fun unauthorizedStatusCredential(
-        resources: Map<String, List<TestStatusResource>>
+        source: TestStatusResource,
+        id: String = "unauthorized-status-list-signer",
     ): TestStatusResource {
-        val source = resources.values.flatten().first { it.data is SingleStatusResourceData && it.data.valid }
         val sourceData = source.data as SingleStatusResourceData
-        val id = "unauthorized-status-list-signer"
         val statusListUri = "$baseUrl/$STATUS_CREDENTIAL_PATH/$id"
         val holderCredential = Json.parseToJsonElement(
             Json.encodeToString(sourceData.holderCredential).replace(source.id, id)

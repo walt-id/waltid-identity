@@ -6,6 +6,7 @@ data:
   web.conf: |
     webHost = "0.0.0.0"
     webPort = 3000
+    corsAllowedOrigins = ["*", "https://portal2.test.waltid.cloud", "https://digital-credentials.test.waltid.cloud", "https://digital-credentials.walt.id"]
   verifier-service.conf: |
     # Unsigned sessions omit clientId, key, and x5c so verifier2 binds redirect_uri.
     # Uncomment these for signed requests with the bundled example material.

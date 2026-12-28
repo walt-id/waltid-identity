@@ -22,8 +22,7 @@ import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.data.VerificationSessionSetup
 import id.walt.verifier2.data.VerificationSessionUsage
 import id.walt.verifier2.handlers.sessioncreation.VerificationSessionCreationResponse
-import io.klogging.events.LogEvent
-import io.klogging.sending.EventSender
+import io.klogging.Level
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation as ClientContentNegotiation
@@ -43,7 +42,6 @@ import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.io.path.deleteIfExists
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -185,13 +183,8 @@ class SessionUsageHttpTest {
         }
 
         val marker = "synthetic-decrypted-marker"
-        val debugEvents = ConcurrentLinkedQueue<LogEvent>()
-        val malformed = try {
-            SessionUsageDebugSink.events = debugEvents
-            submit(encrypted("""{"error":"access_denied","error_description":"$marker","state":"$state",}"""))
-        } finally {
-            SessionUsageDebugSink.events = null
-        }
+        val encryptedForm = encrypted("""{"error":"access_denied","error_description":"$marker","state":"$state",}""")
+        val (malformed, debugEvents) = VerifierLogCapture.record { submit(encryptedForm) }
         assertEquals(HttpStatusCode.BadRequest, malformed.status)
         assertEquals(
             mapOf("error" to "invalid_request", "error_description" to "Invalid presentation response"),
@@ -200,7 +193,7 @@ class SessionUsageHttpTest {
         val stackTrace = assertNotNull(debugEvents.single { it.message == "Invalid presentation response" }.stackTrace)
         assertTrue("MalformedEncryptedResponse: Invalid JSON in encrypted response" in stackTrace)
         assertFalse("Caused by:" in stackTrace)
-        assertTrue(debugEvents.none { marker in it.message || marker in it.stackTrace.orEmpty() })
+        debugEvents.assertOmits(marker, encryptedForm.substringAfter("="))
         assertFalse(stored(id).attempted)
         assertTrue(events.replayCache.none { it.event == walletErrorEvent })
 
@@ -208,6 +201,39 @@ class SessionUsageHttpTest {
         assertEquals("access_denied", assertIs<SessionFailure.WalletErrorResponse>(stored(id).failure).error)
         assertEquals(1, events.replayCache.count { it.event == walletErrorEvent })
         assertEquals(HttpStatusCode.Conflict, submit(refusal).status)
+    }
+
+    @Test
+    fun `malformed and rejected direct posts keep wallet input out of diagnostics`() = testApplication {
+        val http = service()
+        val setup: VerificationSessionSetup = CrossDeviceFlowSetup(core = GeneralFlowConfig(
+            dcqlQuery = DcqlQuery(listOf(CredentialQuery(id = "credential", format = CredentialFormat.JWT_VC_JSON, meta = NoMeta))),
+        ))
+        val id = http.post("/verification-session/create") { contentType(ContentType.Application.Json); setBody(setup) }
+            .body<VerificationSessionCreationResponse>().sessionId
+        val state = requireNotNull(http.get("/verification-session/$id/request").body<AuthorizationRequest>().state)
+        suspend fun submit(token: String) = http.post("/verification-session/$id/response") {
+            contentType(ContentType.Application.FormUrlEncoded)
+            setBody(listOf("vp_token" to token, "state" to state, "id_token" to "private-id-token").formUrlEncode())
+        }
+
+        val (_, logs) = VerifierLogCapture.record {
+            assertEquals(HttpStatusCode.BadRequest, submit("private-malformed-vp").status)
+            assertEquals(HttpStatusCode.BadRequest, http.post("/verification-session/$id/response") {
+                contentType(ContentType.Application.Json)
+                setBody("""{"data":"private-json-body"}""")
+            }.status)
+            assertFalse(stored(id).attempted)
+            assertEquals(HttpStatusCode.BadRequest, submit("""{"private-query":["private-presentation"]}""").status)
+            assertEquals(Verification2Session.VerificationSessionStatus.FAILED, stored(id).status)
+        }
+        logs.assertOmits("private-malformed-vp", "private-id-token", "private-json-body", "private-query", "private-presentation")
+        assertTrue(logs.any {
+            it.level == Level.INFO && "Could not parse vp_token" in it.message && "exception=" in it.message
+        })
+        assertTrue(logs.any { it.level == Level.TRACE && "Parsed vp_token" in it.message && "queries=1" in it.message })
+        assertTrue(logs.any { it.level == Level.WARN && "Rejecting vp_token" in it.message })
+        assertTrue(logs.any { it.level == Level.DEBUG && "Presentation rejected" in it.message })
     }
 
     @Test
@@ -221,9 +247,14 @@ class SessionUsageHttpTest {
             .body<VerificationSessionCreationResponse>().sessionId
         val request = http.get("/verification-session/$id/request").body<AuthorizationRequest>()
         val body = listOf("vp_token" to """{"credential":["not-a-credential"]}""", "state" to requireNotNull(request.state)).formUrlEncode()
-        assertEquals(HttpStatusCode.BadRequest, http.post("/verification-session/$id/response") {
-            contentType(ContentType.Application.FormUrlEncoded); setBody(body)
-        }.status)
+        val (response, logs) = VerifierLogCapture.record {
+            http.post("/verification-session/$id/response") {
+                contentType(ContentType.Application.FormUrlEncoded); setBody(body)
+            }
+        }
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+        logs.assertOmits("not-a-credential")
+        assertTrue(logs.any { it.level == Level.WARN && "could not parse presentation" in it.message && "exception=" in it.message })
         assertEquals(Verification2Session.VerificationSessionStatus.FAILED, stored(id).status)
         assertEquals(HttpStatusCode.Conflict, http.post("/verification-session/$id/response") {
             contentType(ContentType.Application.FormUrlEncoded); setBody(body)
@@ -238,14 +269,5 @@ class SessionUsageHttpTest {
             setBody("""{"flow_type":"cross_device","core_flow":{"session_usage":"unknown"}}""")
         }.status)
         assertEquals(HttpStatusCode.NotFound, http.post("/verification-session/missing/response").status)
-    }
-}
-
-internal object SessionUsageDebugSink : EventSender {
-    @Volatile
-    var events: ConcurrentLinkedQueue<LogEvent>? = null
-
-    override fun invoke(batch: List<LogEvent>) {
-        events?.addAll(batch)
     }
 }

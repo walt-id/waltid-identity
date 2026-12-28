@@ -107,14 +107,26 @@ object StatusPolicyImplementation {
         data: DigitalCredential,
         attributes: StatusPolicyArgument,
         signerAuthorizer: StatusListSignerAuthorizer? = null,
-    ): Result<JsonElement> = verifyWithRevocationReport(data, attributes, signerAuthorizer) {}
+    ): Result<JsonElement> = verifyWithAttributes(data, attributes, signerAuthorizer, signerAuthorizer)
+
+    internal suspend fun verifyWithAttributes(
+        data: DigitalCredential,
+        attributes: StatusPolicyArgument,
+        ietfSignerAuthorizer: StatusListSignerAuthorizer?,
+        w3cSignerAuthorizer: StatusListSignerAuthorizer?,
+    ): Result<JsonElement> = verifyWithRevocationReport(data, attributes, ietfSignerAuthorizer, w3cSignerAuthorizer) {}
 
     internal suspend fun verifyWithRevocationReport(
         data: DigitalCredential,
         attributes: StatusPolicyArgument,
-        signerAuthorizer: StatusListSignerAuthorizer?,
+        ietfSignerAuthorizer: StatusListSignerAuthorizer?,
+        w3cSignerAuthorizer: StatusListSignerAuthorizer?,
         onRejected: (Mechanism) -> Unit,
     ): Result<JsonElement> {
+        val signerAuthorizer = when (attributes) {
+            is IETFStatusPolicyAttribute, is AutoStatusPolicyAttribute -> ietfSignerAuthorizer
+            is W3CStatusPolicyAttribute, is W3CStatusPolicyListArguments -> w3cSignerAuthorizer
+        }
         try {
             if (data is MdocsCredential && attributes is IETFStatusPolicyAttribute) {
                 mdocEntryExtractor.extractIdentifierList(data)?.let { entry ->
@@ -130,7 +142,7 @@ object StatusPolicyImplementation {
             }
             when (attributes) {
                 is AutoStatusPolicyAttribute -> return runStatusCheck {
-                    val available = verifyAutomatically(data, attributes, signerAuthorizer, onRejected)
+                    val available = verifyAutomatically(data, attributes, signerAuthorizer, w3cSignerAuthorizer, onRejected)
                     require(available || signerAuthorizer !is PidRevocationServiceAuthorizer) {
                         "The PID status policy requires a status-list reference"
                     }
@@ -259,6 +271,7 @@ object StatusPolicyImplementation {
         credential: DigitalCredential,
         args: AutoStatusPolicyAttribute,
         signerAuthorizer: StatusListSignerAuthorizer?,
+        w3cSignerAuthorizer: StatusListSignerAuthorizer?,
         onRejected: (Mechanism) -> Unit,
     ): Boolean {
         if (credential is MdocsCredential) {
@@ -272,7 +285,9 @@ object StatusPolicyImplementation {
             require(mechanisms.isNotEmpty() && mechanisms.all { it == "status_list" || it == "identifier_list" }) {
                 "Unsupported credential status mechanisms: ${mechanisms - setOf("status_list", "identifier_list")}"
             }
-            verifyWithRevocationReport(credential, IETFStatusPolicyAttribute(args.value, args.values), signerAuthorizer, onRejected).getOrThrow()
+            verifyWithRevocationReport(
+                credential, IETFStatusPolicyAttribute(args.value, args.values), signerAuthorizer, w3cSignerAuthorizer, onRejected,
+            ).getOrThrow()
             return true
         }
         val ietf = ietfEntryExtractor.extract(credential)
@@ -298,7 +313,7 @@ object StatusPolicyImplementation {
             }
             w3cStatusValidator.validate(parsed,
                 W3CStatusPolicyAttribute(args.value, args.values, parsed.purpose, type),
-                credential, signerAuthorizer).getOrThrow()
+                credential, w3cSignerAuthorizer).getOrThrow()
         }
         return ietf != null || w3c != null
     }

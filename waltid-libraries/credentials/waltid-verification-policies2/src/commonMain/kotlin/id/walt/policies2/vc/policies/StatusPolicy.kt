@@ -43,8 +43,10 @@ class StatusPolicy(
         trust: List<VerifiedStatusSignerTrust>,
         onRejected: (AuthenticatedStatusRejection.Mechanism) -> Unit,
     ): Result<JsonElement> {
-        suspend fun check(authorizer: StatusListSignerAuthorizer?) =
-            verifyWithRevocationReport(credential, argument, authorizer, onRejected)
+        suspend fun check(
+            ietfAuthorizer: StatusListSignerAuthorizer?,
+            w3cAuthorizer: StatusListSignerAuthorizer? = ietfAuthorizer,
+        ) = verifyWithRevocationReport(credential, argument, ietfAuthorizer, w3cAuthorizer, onRejected)
 
         val configured = context.getService<StatusListSignerAuthorizer>(PolicyServiceKey.STATUS_LIST_SIGNER_AUTHORIZER)
         if (!checksTokenStatusList || trust.isEmpty()) {
@@ -52,15 +54,17 @@ class StatusPolicy(
         }
         val pidTrust = trust.filterIsInstance<VerifiedStatusSignerTrust.PidProvider>()
         if (pidTrust.isNotEmpty()) {
-            return check(PidRevocationServiceAuthorizer { chain, explicitAnchor ->
+            val pidAuthorizer = PidRevocationServiceAuthorizer { chain, explicitAnchor ->
                 pidTrust.any { it.verifyRevocationChain(chain, explicitAnchor) }
-            })
+            }
+            return check(pidAuthorizer)
         }
         val delegates = trust.filterIsInstance<VerifiedStatusSignerTrust.IssuingCa>()
             .map { it.certificate }.distinct().map(::delegatedStatusSignerAuthorizer)
         if (delegates.isEmpty()) return check(configured)
-        return check { request ->
+        val ietfAuthorizer = StatusListSignerAuthorizer { request ->
             configured?.authorize(request) == true || delegates.any { it.authorize(request) }
         }
+        return check(ietfAuthorizer, configured)
     }
 }

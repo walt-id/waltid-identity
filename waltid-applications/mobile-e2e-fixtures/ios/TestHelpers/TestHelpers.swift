@@ -25,7 +25,7 @@ public func buildDcqlQuery(credentialID: String) -> [String: Any] {
             "credentials": [[
                 "id": "query_0",
                 "format": "dc+sd-jwt",
-                "meta": ["vct_values": ["urn:eudi:pid:1", "eu.europa.ec.eudi.pid.1"]],
+                "meta": ["vct_values": ["urn:eudi:pid:1"]],
             ]],
         ]
     }

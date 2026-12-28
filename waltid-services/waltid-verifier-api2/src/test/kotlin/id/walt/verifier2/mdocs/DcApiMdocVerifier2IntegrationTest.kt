@@ -18,17 +18,21 @@ import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.verifier2.OSSVerifier2FeatureCatalog
 import id.walt.verifier2.OSSVerifier2ServiceConfig
+import id.walt.verifier2.VerifierLogCapture
+import id.walt.verifier2.assertOmits
 import id.walt.verifier2.data.DcApiAnnexDFlowSetup
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.data.VerificationSessionSetup
 import id.walt.verifier2.handlers.sessioncreation.VerificationSessionCreationResponse
+import id.walt.verifier2.testWithPrivateResult
 import id.walt.verifier2.verifierModule
+import id.walt.verifier2.verifierTestClient
 import id.waltid.openid4vp.wallet.DcApiWallet
 import id.waltid.openid4vp.wallet.WalletPresentFunctionality2
+import io.klogging.Level
 import io.ktor.client.call.*
 import io.ktor.client.request.*
-import io.ktor.client.statement.*
 import io.ktor.http.*
 import io.ktor.server.application.*
 import kotlinx.serialization.json.Json
@@ -202,14 +206,14 @@ class DcApiMdocVerifier2IntegrationTest {
             module = Application::verifierModule
         ) {
             useBoundVerifierAddress()
-            val http = testHttpClient()
+            val http = verifierTestClient()
 
-            val sessionResponse = testAndReturn("Create DC API verification session") {
+            val sessionResponse = testWithPrivateResult("Create DC API verification session") {
                 val raw = http.post("/verification-session/create") {
                     setBody(verificationSessionSetup)
                 }
                 check(raw.status.isSuccess()) {
-                    "Session creation failed: HTTP ${raw.status}: ${raw.bodyAsText()}"
+                    "Session creation failed with HTTP ${raw.status}"
                 }
                 raw.body<VerificationSessionCreationResponse>()
             }
@@ -217,10 +221,9 @@ class DcApiMdocVerifier2IntegrationTest {
 
             // The wallet does not fetch a URL in DC API: the browser hands it the request object.
             // This is the same JSON the verifier would give navigator.credentials.get().
-            val requestEnvelope = testAndReturn("Fetch DC API request object") {
+            val requestEnvelope = testWithPrivateResult("Fetch DC API request object") {
                 http.get("/verification-session/$sessionId/request").body<JsonObject>()
             }
-            println("DC API request envelope: $requestEnvelope")
 
             val protocolRequest = requestEnvelope["digital"]!!.jsonObject["requests"]!!
                 .jsonArray.single().jsonObject
@@ -232,7 +235,7 @@ class DcApiMdocVerifier2IntegrationTest {
             }
 
             // Wallet side: resolve exactly as the platform adapter does, with an OS-asserted origin.
-            val resolved = testAndReturn("Wallet resolves DC API request") {
+            val resolved = testWithPrivateResult("Wallet resolves DC API request") {
                 DcApiWallet.resolveRequest(
                     protocol = protocol,
                     data = requestData,
@@ -240,7 +243,7 @@ class DcApiMdocVerifier2IntegrationTest {
                 )
             }
 
-            val dcApiResponse = testAndReturn("Wallet builds DC API response") {
+            val dcApiResponse = testWithPrivateResult("Wallet builds DC API response") {
                 // Device auth must use the private key embedded in the fixture's MSO.
                 val holderKey = restoreMdlHolderCrypto2Key("dc-api-test-holder")
                 WalletPresentFunctionality2.walletPresentDcApiHandling(
@@ -252,38 +255,44 @@ class DcApiMdocVerifier2IntegrationTest {
                     mdocHolderKeyResolver = { _, _ -> holderKey },
                 ).getOrThrow()
             }
-            println("Wallet DC API response: ${DcApiWallet.encodeResponse(dcApiResponse)}")
 
             // The browser posts this back to the verifier. Real verification happens here.
-            val verifierResponse = testAndReturn("Submit DC API response to verifier") {
-                http.post("/verification-session/$sessionId/response") {
-                    contentType(ContentType.Application.Json)
-                    setBody(DcApiWallet.encodeResponse(dcApiResponse))
+            val (verifierResponse, logs) = testWithPrivateResult("Submit DC API response to verifier") {
+                VerifierLogCapture.record {
+                    http.post("/verification-session/$sessionId/response") {
+                        contentType(ContentType.Application.Json)
+                        setBody(DcApiWallet.encodeResponse(dcApiResponse))
+                    }
                 }
             }
-            val verifierBody = verifierResponse.bodyAsText()
-            println("Verifier HTTP ${verifierResponse.status}: $verifierBody")
+            val mdoc = dcApiResponse.data.getValue("vp_token").jsonObject.getValue("my_mdl").jsonArray.single()
+            val nonce = requestData.getValue("nonce").jsonPrimitive.content
+            assertTrue(logs.any { it.level == Level.TRACE && it.logger.endsWith("MdocCryptoHelper") })
+            logs.assertOmits(
+                mdoc.jsonPrimitive.content, nonce, nonce.encodeToByteArray().toHexString(),
+                "family_name", "given_name", "DigestID=", "Signer key to be used",
+            )
+            assertTrue(logs.any { it.level == Level.TRACE && it.logger.endsWith("IssuerSignedDataMdocVpPolicy") })
 
             if (expectSuccess) {
                 test("Verifier accepted the DC API presentation") {
                     assertTrue(
-                        "Verifier rejected the presentation: HTTP ${verifierResponse.status} $verifierBody"
+                        "Verifier rejected the presentation with HTTP ${verifierResponse.status}"
                     ) { verifierResponse.status.isSuccess() }
                 }
             }
 
             // Parsed as JSON rather than as Verification2Session: `PresentedRawData.state` has no default,
             // and a DC API session has no `state`, so the omitted field breaks the typed decode.
-            val info = testAndReturn("View presented session") {
+            val info = testWithPrivateResult("View presented session") {
                 http.get("/verification-session/$sessionId/info").body<JsonObject>()
             }
-            println("Session info: $info")
 
             // A rejected presentation never reaches `policy_results`; its per-policy outcomes are
             // reported under `presentation_validation_results` instead.
             val policyResults = assertNotNull(
                 info["policy_results"] ?: info["presentation_validation_results"],
-                "Neither policy_results nor presentation_validation_results present: $info",
+                "Neither policy_results nor presentation_validation_results present",
             ).jsonObject
             val failed = policyResults.failedPolicies()
 
@@ -295,7 +304,7 @@ class DcApiMdocVerifier2IntegrationTest {
                     assertTrue("Failed policies: $failed") { failed.isEmpty() }
                     // Device auth is the DC API session transcript check: both sides must have
                     // hashed the same origin. Assert explicitly so it cannot silently disappear.
-                    assertTrue("device-auth policy did not run: $policyResults") {
+                    assertTrue("device-auth policy did not run") {
                         policyResults.executedPolicyIds().contains("mso_mdoc/device-auth")
                     }
                 }
