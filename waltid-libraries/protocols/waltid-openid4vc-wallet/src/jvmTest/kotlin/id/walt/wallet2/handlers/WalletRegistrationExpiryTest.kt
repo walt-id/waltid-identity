@@ -37,6 +37,8 @@ import id.walt.registration.registrationFixture
 import id.walt.verifier.openid.models.authorization.ClientMetadata
 import id.walt.verifier.openid.transactiondata.TransactionDataTypeRegistry
 import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.history.HistoryOutcome
+import id.walt.wallet2.history.RecordingHistory
 import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import io.ktor.http.Url
 import kotlinx.coroutines.delay
@@ -127,6 +129,7 @@ class WalletRegistrationExpiryTest {
 
     private suspend fun assertDirectPostDeadline(combined: Boolean) {
         val fixture = fixture()
+        val history = RecordingHistory()
         val sends = AtomicInteger()
         var deadline = Clock.System.now()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -160,13 +163,15 @@ class WalletRegistrationExpiryTest {
                         scaAuthorizer = null, credentialHolderKeyResolver = null,
                     ).getOrThrow()
                 } else {
-                    WalletPresentationHandler.sendAuthorizationResponse(fixture.wallet,
-                        SendAuthorizationResponseRequest(Url("openid4vp://request"), "presentation"),
+                    val vp = """{"identity":["${batchTestCredential(fixture.keys.first())}"]}"""
+                    WalletPresentationHandler.sendAuthorizationResponse(fixture.wallet.copy(history = history),
+                        SendAuthorizationResponseRequest(Url("openid4vp://request"), vp),
                         transactionDataTypeRegistry = registry, resolveAuthorizationRequest = { resolved })
                 }
                 if (expireBeforeSend) assertFailsWith<IllegalArgumentException> { submit() }
                 else assertEquals(true, submit().transmissionSuccess)
                 assertEquals(1, sends.get())
+                if (!combined) assertEquals(HistoryOutcome.Completed, history.events.values.single().facts.outcome)
             }
         } finally {
             server.stop(0)
@@ -298,24 +303,26 @@ class WalletRegistrationExpiryTest {
 
     @Test
     fun heldDcApiPreviewAndRetriesCannotSubmitAfterRegistrationExpires(): Unit = runBlocking {
-        val fixture = fixture()
+        val history = RecordingHistory()
+        val wallet = fixture().wallet.copy(history = history)
         val deadline = Instant.fromEpochSeconds((Clock.System.now() + 4.seconds).epochSeconds)
         val (signed, trust) = request(true, deadline)
-        suspend fun preview() = WalletPresentationHandler.previewDcApiPresentation(fixture.wallet,
+        suspend fun preview() = WalletPresentationHandler.previewDcApiPresentation(wallet,
             PreviewDcApiPresentationRequest("openid4vp-v1-signed", buildJsonObject { put("request", signed) }, origin),
             transactionDataTypeRegistry = registry, clientIdTrustConfiguration = trust)
         val choices = listOf(PresentationCredentialSelection("identity", "resident"))
-        val immediate = WalletPresentationHandler.submitDcApiPresentation(fixture.wallet,
+        val immediate = WalletPresentationHandler.submitDcApiPresentation(wallet,
             SubmitDcApiPresentationRequest(preview().requestId, choices), transactionDataTypeRegistry = registry)
         assertNotNull(immediate.data["vp_token"])
         val held = preview()
         awaitExpiry(deadline)
         repeat(2) {
             assertFailsWith<IllegalArgumentException> {
-                WalletPresentationHandler.submitDcApiPresentation(fixture.wallet,
+                WalletPresentationHandler.submitDcApiPresentation(wallet,
                     SubmitDcApiPresentationRequest(held.requestId, choices), transactionDataTypeRegistry = registry)
             }
         }
+        assertEquals(listOf(HistoryOutcome.Prepared, HistoryOutcome.Pending), history.events.values.map { it.facts.outcome })
         assertFailsWith<IllegalArgumentException> { preview() }
     }
 }

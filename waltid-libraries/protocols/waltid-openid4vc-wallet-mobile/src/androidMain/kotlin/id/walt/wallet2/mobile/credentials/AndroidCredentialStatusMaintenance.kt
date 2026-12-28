@@ -32,11 +32,13 @@ public suspend fun refreshDueStatusesForExistingWallet(
         return CredentialStatusMaintenanceResult.Deferred
     }
     return try {
+        var openedKey: id.walt.wallet2.persistence.encryption.DatabaseEncryptionKey? = null
         runCredentialStatusMaintenance(binding, maxItems, budget, open = { enrolled ->
             val key = AndroidDatabaseEncryptionKeyProvider(application)
                 .readExistingKey(enrolled.walletId, enrolled.databaseName)
+            openedKey = key
             key?.let { DriverFactory(application).openExistingEncryptedDriver(enrolled.databaseName, enrolled.location, it, enrolled.walletId) }
-        })
+        }, auditKey = { openedKey?.material })
     } catch (_: SQLiteException) {
         CredentialStatusMaintenanceResult.Deferred
     }

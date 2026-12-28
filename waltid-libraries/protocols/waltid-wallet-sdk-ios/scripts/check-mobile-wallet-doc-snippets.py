@@ -46,6 +46,12 @@ SWIFT_DIGITAL = SWIFT_SDK / "Tests/WalletSDKTests/DigitalCredentialsGuide.swift"
 
 
 SNIPPETS = (
+    Snippet("kotlin-history-page", KOTLIN_JOURNEY, (), "transaction-history.md"),
+    Snippet("swift-history-page", SWIFT_JOURNEY, (), "transaction-history.md"),
+    Snippet("kotlin-history-report", KOTLIN_JOURNEY, (), "transaction-history.md"),
+    Snippet("swift-history-report", SWIFT_JOURNEY, (), "transaction-history.md"),
+    Snippet("kotlin-history-purge", KOTLIN_JOURNEY, (), "transaction-history.md"),
+    Snippet("swift-history-purge", SWIFT_JOURNEY, (), "transaction-history.md"),
     Snippet("kotlin-wallet-migration", KOTLIN_JOURNEY, (), "backup-and-recovery.md"),
     Snippet("swift-wallet-migration", SWIFT_JOURNEY, (), "backup-and-recovery.md"),
     Snippet("kotlin-block-store", PROTOCOLS / "waltid-openid4vc-wallet-recovery-blockstore/src/androidDeviceTest/kotlin/examples/RecoveryProviderExample.kt", (), "backup-and-recovery.md"),
