@@ -62,7 +62,7 @@ fun createIosDemoWallet(
                     ),
                     issuance = config.issuanceConfiguration(providerPreferences),
                     presentation = PresentationConfiguration(
-                        verifierTrust = DemoClientIdTrust.configuration,
+                        verifierTrust = config.historyTestCaPem?.let(DemoClientIdTrust::withHistoryTestAnchor) ?: DemoClientIdTrust.configuration,
                         transactionDataProfilesLoader = transactionDataProfiles::load,
                         paymentCredentialIssuers = config.paymentCredentialIssuers(),
                     ),

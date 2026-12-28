@@ -4,12 +4,15 @@ public struct WalletAction {
     public let label: String
     public let enabled: Bool
     public let identifier: String?
+    public let role: ButtonRole?
     public let perform: () -> Void
 
-    public init(_ label: String, enabled: Bool = true, identifier: String? = nil, perform: @escaping () -> Void) {
+    public init(_ label: String, enabled: Bool = true, identifier: String? = nil,
+                role: ButtonRole? = nil, perform: @escaping () -> Void) {
         self.label = label
         self.enabled = enabled
         self.identifier = identifier
+        self.role = role
         self.perform = perform
     }
 }
@@ -48,7 +51,7 @@ public struct WalletActions: View {
     }
 
     private func action(_ action: WalletAction, prominence: WalletActionProminence) -> some View {
-        Button(action: action.perform) {
+        Button(role: action.role, action: action.perform) {
             Text(action.label).font(.body.weight(.semibold))
                 .fixedSize(horizontal: false, vertical: true)
                 .multilineTextAlignment(.center)
@@ -114,7 +117,8 @@ private struct WalletActionStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(prominence == .primary ? branding.onPrimary : branding.primary)
+            .foregroundStyle(configuration.role == .destructive ? Color.red :
+                (prominence == .primary ? branding.onPrimary : branding.primary))
             .background(prominence == .primary ? branding.primary : Color.clear, in: Capsule())
             .opacity(!isEnabled ? 0.4 : configuration.isPressed ? 0.72 : 1)
     }
