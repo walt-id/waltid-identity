@@ -49,6 +49,7 @@ internal fun WalletReviewHost(
     onDismiss: (() -> Unit)?,
     sheetVisible: Boolean = true,
     onSheetHidden: () -> Unit = {},
+    dismissOnBackPress: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val canDismiss by rememberUpdatedState(dismissEnabled && onDismiss != null)
@@ -99,7 +100,7 @@ internal fun WalletReviewHost(
                 // The page/footer owns the bottom inset so its surface reaches the sheet edge.
                 contentWindowInsets = { WindowInsets(0) },
                 properties = ModalBottomSheetProperties(
-                    shouldDismissOnBackPress = canDismiss,
+                    shouldDismissOnBackPress = canDismiss && dismissOnBackPress,
                     shouldDismissOnClickOutside = canDismiss,
                 ),
             ) {

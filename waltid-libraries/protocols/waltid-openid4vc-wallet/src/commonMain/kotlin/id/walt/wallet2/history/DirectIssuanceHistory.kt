@@ -1,0 +1,75 @@
+package id.walt.wallet2.history
+
+import id.walt.wallet2.data.StoredCredential
+import id.walt.wallet2.data.Wallet
+import id.walt.wallet2.handlers.CredentialIssuanceException
+import id.walt.wallet2.handlers.CredentialIssuanceStage
+import id.walt.wallet2.handlers.ResolvedWalletCredentialSelection
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.ProducerScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlin.uuid.Uuid
+
+/** Full-flow custodial callers can receive credentials without creating a reviewed SDK session. */
+internal fun Wallet.directIssuanceFlow(
+    receive: suspend ProducerScope<StoredCredential>.(DirectIssuanceHistory?) -> Unit,
+): Flow<StoredCredential> = channelFlow {
+    val audit = history?.let(::DirectIssuanceHistory)
+    audit?.begin()
+    try {
+        receive(audit)
+    } catch (error: CancellationException) {
+        // The durable intent survives interruption. No network outcome was observed.
+        throw error
+    } catch (error: Exception) {
+        audit?.failed(error)
+        throw error
+    }
+    audit?.finish()
+}
+
+internal class DirectIssuanceHistory(private val store: WalletHistoryStore) {
+    val sessionId: String = Uuid.random().toString()
+
+    suspend fun begin() = store.beginIssuance(sessionId)
+
+    suspend fun decision(issuer: String, signed: Boolean, offered: List<String>,
+                         selections: List<ResolvedWalletCredentialSelection>) {
+        store.advanceIssuance(sessionId) { facts, links ->
+            facts.copy(issuance = issuanceOffer(issuer, signed, offered).withSelections(selections)) to links
+        }
+    }
+
+    suspend fun saved(card: StoredCredential, configuration: String) = store.advanceIssuance(sessionId) { facts, links ->
+        val updated = links.withCredentials(listOf(card)).copy(configurationById = links.configurationById + (card.id to configuration))
+        facts.withSaved(updated) to updated
+    }
+
+    suspend fun deferred(id: String, configuration: String) = store.advanceIssuance(sessionId) { facts, links ->
+        val pending = (links.pendingIds + id).distinct()
+        facts.copy(reason = HistoryReason.PendingIssuance) to links.copy(pendingIds = pending, configurationById = links.configurationById + (id to configuration))
+    }
+
+    suspend fun finish() = store.advanceIssuance(sessionId) { facts, links ->
+        if (links.pendingIds.isEmpty()) facts.copy(outcome = HistoryOutcome.Completed, reason = null) to links
+        else facts.copy(outcome = HistoryOutcome.Pending, reason = HistoryReason.PendingIssuance) to links
+    }
+
+    suspend fun failed(error: Exception) = store.advanceIssuance(sessionId) { facts, links ->
+        val stage = (error as? CredentialIssuanceException)?.failure?.stage
+        val uncertain = stage == CredentialIssuanceStage.REQUEST || stage == CredentialIssuanceStage.STORAGE
+        val outcome = when {
+            links.pendingIds.isNotEmpty() -> HistoryOutcome.Pending
+            uncertain -> HistoryOutcome.DeliveryUnconfirmed
+            else -> HistoryOutcome.Failed
+        }
+        val reason = when (stage) {
+            CredentialIssuanceStage.REQUEST -> HistoryReason.DeliveryUnknown
+            CredentialIssuanceStage.STORAGE -> HistoryReason.StorageUnavailable
+            CredentialIssuanceStage.PROOF -> HistoryReason.KeyUnavailable
+            else -> HistoryReason.ProtocolFailure
+        }
+        facts.copy(outcome = outcome, reason = reason) to links
+    }
+}
