@@ -75,8 +75,10 @@ private suspend fun validateIssuerCertificateChain(
 }
 
 /** Failed validator identifiers. Contains no certificate or disclosure values. */
-class DocumentSignerCertificateException internal constructor(val checks: List<String>) :
-    IllegalArgumentException("Document signer certificate chain contains errors: " + checks.joinToString())
+class DocumentSignerCertificateException internal constructor(
+    val checks: List<String>,
+    message: String = "Document signer certificate chain contains errors: " + checks.joinToString(),
+) : IllegalArgumentException(message)
 
 private val systemClockAuthenticationCertificateUtil = issuerAuthenticationCertificateUtil()
 

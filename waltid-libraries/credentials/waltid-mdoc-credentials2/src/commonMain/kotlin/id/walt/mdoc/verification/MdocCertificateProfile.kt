@@ -21,7 +21,10 @@ enum class MdocCertificateProfile {
     @SerialName("etsi-pid") ETSI_PID,
 }
 
-/** Profile rules only. Issuer authentication and trust anchoring remain separate checks. */
+/**
+ * Profile rules only. Issuer authentication and trust anchoring remain separate checks.
+ * Throws [DocumentSignerCertificateException] naming the failed rules when the signer breaks the profile.
+ */
 suspend fun verifyMdocCertificateProfile(
     document: Document,
     profile: MdocCertificateProfile = MdocCertificateProfile.AUTO,
@@ -46,8 +49,11 @@ suspend fun verifyMdocCertificateProfile(
     val leaf = document.issuerSigned.getParsedIssuerAuthCrypto2().x5c.first()
         .let { X509CertificateUtil.parseCertificateDerEncoded(ByteString(Base64.decode(it))) }
     val result = X509SingleCertificateValidator(listOf(X509CertificateBasicConstraintsValidator(), validator)).validate(leaf)
-    require(result.valid) {
-        "mdoc certificate profile $applied failed: ${result.errorLog.joinToString("; ") { it.message }}"
+    if (!result.valid) {
+        throw DocumentSignerCertificateException(
+            checks = result.errorLog.map { it.validatorId }.distinct().sorted(),
+            message = "mdoc certificate profile $applied failed: ${result.errorLog.joinToString("; ") { it.message }}",
+        )
     }
     return applied
 }
