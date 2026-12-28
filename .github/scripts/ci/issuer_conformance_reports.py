@@ -8,7 +8,8 @@ from pathlib import Path
 
 
 PROOFS = ("jwt", "attestation")
-MODULE_FIELDS = ("testModule", "testId", "status", "result", "accepted", "failureSummary", "retrySummary")
+MODULE_FIELDS = ("testModule", "testId", "status", "result", "accepted", "failureSummary", "retrySummary",
+                 "firstTestId", "firstStatus", "firstResult")
 VARIANTS_PER_PROOF = 20  # The Basic VCI + HAIP selection in gradle.yml.
 SUITE_PIN = {"revision": "db1080a", "tag": "release-v5.2.3", "version": "5.2.4"}
 

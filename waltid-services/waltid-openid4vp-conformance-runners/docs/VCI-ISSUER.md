@@ -924,10 +924,14 @@ this check.
 The runner can replace a module once after a suite gateway interruption or
 an explicit gateway response, connection reset or network change on the first
 browser GET before login. The browser path requires a clean suite log, no verdict
-and either an interrupted test or successful cancellation of a still-waiting test.
+and either an interrupted test or confirmed cancellation of a still-waiting test.
+The suite stops a test asynchronously. After requesting cancellation, the
+runner waits up to five seconds for `INTERRUPTED` and the corresponding API stop
+log entry. A late verdict or failed assertion prevents replacement.
 The replacement starts a new suite test with fresh offers and proof evidence.
 A timeout, login rejection, callback failure or `WAITING` alone never triggers a
-retry. Failed images do not fail login.
+retry. An explicit login rejection or JSON response takes precedence over a
+gateway status. Failed images do not fail login.
 
 At suite revision `db1080a`, [the exception handler](https://gitlab.com/openid/conformance-suite/-/blob/db1080a4821eac6952beaed369904c862c98dd82/src/main/java/net/openid/conformance/testmodule/AbstractTestModule.java#L1154-1192)
 records `FAILED` before stopping a test, including when a gateway response is
@@ -936,8 +940,11 @@ can therefore retry with a missing, `UNKNOWN` or `FAILED` result only if
 the log shows a gateway response and no other failure. The retry summary
 retains the original result when present. A `FINISHED` verdict always stands.
 
-The CI summary and sanitized `results.json` retain the first failure in
-`retrySummary` and the final failure, if any, in `failureSummary`. Browser
+The sanitized `results.json` records the original test in `firstTestId`,
+`firstStatus` and `firstResult`, with the reason for retry in `retrySummary`.
+The final attempt retains the usual `testId`, `status`, `result` and
+`failureSummary` fields. The CI summary groups diagnostics by issuance mode
+and links both attempts when their IDs are available. Browser
 summaries include the phase and up to 12 main-frame events with methods,
 HTTP statuses and known transport codes. Local diagnostics also include
 destinations with user information, query parameters and fragments removed.

@@ -128,15 +128,30 @@ CONFORMANCE_TEST_OUTCOME=$(jq -r 'map("\(.proofType)=\(.testOutcome)") | join(",
       echo '_No deferred issuer results were produced. See the proof-job outcomes and validation errors above; this does not establish deferred coverage._'
     fi
   fi
-  for report in "$ISSUER_DIAGNOSTICS_DIR/results.json" "$ISSUER_DIAGNOSTICS_DIR/deferred/results.json"; do
+  for mode in Immediate Deferred; do
+    report="$ISSUER_DIAGNOSTICS_DIR/results.json"
+    if [ "$mode" = Deferred ]; then report="$ISSUER_DIAGNOSTICS_DIR/deferred/results.json"; fi
     [ -f "$report" ] || continue
-    jq -r '
+    diagnostics=$(jq -r '
       def safe: tostring | gsub("[\r\n]+"; " ") | @html;
+      def outcome($status; $result; $id):
+        ($status // "UNKNOWN" | safe) +
+        (if $result then "/\($result | safe)" else "" end) +
+        (if $id and $id != "" and $id != "N/A" then
+          " [log](https://conformance.waltid.cloud/log-detail.html?log=\($id | @uri))" else "" end);
       .[] as $variant | $variant.modules[]? |
       select(.retrySummary or .failureSummary) |
       "- \($variant.variantId | safe) / \(.testModule | safe)" +
-      (if .retrySummary then " — first attempt retried. \(.retrySummary | safe)" else "" end) +
-      (if .failureSummary then " — \(.failureSummary | safe)" else "" end)' "$report"
+      (if .retrySummary then
+        " — first \(outcome(.firstStatus; .firstResult; .firstTestId)) (\(.retrySummary | safe))" else "" end) +
+      " — final \(outcome(.status; .result; .testId))" +
+      (if .failureSummary then " — \(.failureSummary | safe)" else "" end)' "$report")
+    if [ -n "$diagnostics" ]; then
+      echo
+      echo "## $mode issuance diagnostics"
+      echo
+      printf '%s\n' "$diagnostics"
+    fi
   done
   echo
 } >> "$GITHUB_STEP_SUMMARY"
