@@ -35,9 +35,11 @@ public interface ReaderTransport {
 /** Byte-preserving reader input. NFC endpoints come from the selected NDEF carriers. */
 public class ReaderEngagement internal constructor(
     private val encoded: ByteString,
+    /** How the engagement was received. The session transcript includes it exactly. */
     public val handover: MdocSessionHandover,
     carriers: List<DeviceRetrievalMethod.Ble>? = null,
 ) {
+    /** Copy of the original CBOR engagement bytes. */
     public val deviceEngagement: ByteArray get() = encoded.toByteArray()
 
     internal val methods: List<DeviceRetrievalMethod.Ble>
@@ -57,6 +59,7 @@ public class ReaderEngagement internal constructor(
         methods = carriers ?: engagement.deviceRetrievalMethods.orEmpty().filterIsInstance<DeviceRetrievalMethod.Ble>()
     }
 
+    /** Create an engagement from holder input. */
     public companion object {
         /** Decode a holder-displayed mdoc URI. The transcript always uses its original CBOR. */
         public fun fromQr(payload: String): ReaderEngagement {
