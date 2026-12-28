@@ -88,12 +88,8 @@ private fun SavedCredentialRow(credential: WalletDemoCredential) {
     var detailsOpen by rememberSaveable(credential.id) { mutableStateOf(false) }
     val navigation = LocalWalletReviewNavigation.current
     val summary = remember(credential) { credential.toCardDisplayData() }
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
+    CredentialSummaryLink(summary.toCardArt(), summary.issuer, Modifier.testTag("issuance-saved-${credential.id}")) {
         if (navigation != null) navigation.openStored(credential.id) else detailsOpen = true
-    }
-        .testTag("issuance-saved-${credential.id}").padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-        CredentialSummaryRow(summary.toCardArt(), summary.issuer, Modifier.weight(1f))
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
     }
     if (detailsOpen) {
         val details = remember(credential) { credential.toCredentialDetails() }
@@ -102,7 +98,16 @@ private fun SavedCredentialRow(credential: WalletDemoCredential) {
 }
 
 @Composable
-private fun PendingCredentialRow(credential: WalletDemoDeferredCredential, busy: Boolean, onResume: (String) -> Unit) {
+internal fun CredentialSummaryLink(art: CredentialCardArtModel, status: String?, modifier: Modifier, open: () -> Unit) {
+    Row(modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        CredentialSummaryRow(art, status, Modifier.weight(1f))
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.primary)
+    }
+}
+
+@Composable
+internal fun PendingCredentialRow(credential: WalletDemoDeferredCredential, busy: Boolean, onResume: (String) -> Unit) {
     val display = remember(credential.displayMetadataJson) { credential.credentialDisplay() }
     val fallback = stringResource(Res.string.issuance_pending_credential)
     val art = display?.toCardArt(credential.id, fallback) ?: CredentialCardArtModel(credential.id, fallback)
@@ -117,7 +122,7 @@ private fun PendingCredentialRow(credential: WalletDemoDeferredCredential, busy:
     Column(Modifier.padding(16.dp).testTag("issuance-pending-${credential.id}"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         CredentialSummaryRow(art, statusText)
         if (credential.status == WalletDemoContinuationStatus.AwaitingIssuer) credential.intervalSeconds?.takeIf { it > 0 }?.let {
-            Text(stringResource(Res.string.issuance_poll_interval, it), style = MaterialTheme.typography.bodySmall,
+            Text(pluralStringResource(Res.plurals.issuance_poll_interval, it.toInt(), it), style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (credential.status.canResume) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

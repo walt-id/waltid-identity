@@ -467,8 +467,46 @@ final class WalletVisualTests: XCTestCase {
         let cards = await CredentialDisplayNormalizer.cards(for: model.credentials)
         XCTAssertEqual(cards.count, model.credentials.count)
         try capture(CredentialsTabView(viewModel: model, selectedDetailsID: .constant(nil), cards: cards,
-            onOpenSettings: {}, onScan: {}, onShareNearby: {}),
+            onOpenSettings: {}, onOpenHistory: {}, onScan: {}, onShareNearby: {}),
             id: empty ? "wallet.home.empty" : "wallet.home.credential")
+    }
+
+    private struct HistorySample: View {
+        let rows: [WalletHistorySummary]
+        @AccessibilityFocusState private var focused: String?
+
+        var body: some View {
+            NavigationView {
+                HistoryList(rows: rows, focused: $focused, filters: [], filter: .constant(nil),
+                            message: nil, loading: false, close: {}, clear: {}, reload: {}, loadMore: nil, open: { _ in })
+            }.navigationViewStyle(.stack)
+        }
+    }
+
+    func testHistoryList() throws {
+        let rows = try WalletVisualFixtures().history("history", as: [WalletHistorySummary].self).prefix(6)
+        try capture(HistorySample(rows: Array(rows)), id: "history.list")
+    }
+
+    func testHistoryActivity() throws {
+        let rows = try WalletVisualFixtures().history("history", as: [WalletHistorySummary].self).dropFirst(6)
+        try capture(HistorySample(rows: Array(rows)), id: "history.activity")
+    }
+
+    func testHistorySharing() throws { try historyReview(issuance: false) }
+    func testHistoryIssuance() throws { try historyReview(issuance: true) }
+
+    private func historyReview(issuance: Bool) throws {
+        let id = issuance ? "history.issuance" : "history.sharing"
+        let detail = try WalletVisualFixtures().history(id, as: WalletHistoryDetail.Content.self)
+        try capture(NavigationView {
+            WalletReviewScaffold {
+                HistoryReviewContent(detail: detail, provenance: .wallet, availableCopies: ["saved"], pending: ["pending"])
+            } actions: {
+                HistoryActions(reportable: detail.reportable, active: false, report: {}, delete: {})
+            }
+            .historyHeader(detail.title, close: {})
+        }.navigationViewStyle(.stack), id: id)
     }
 
     func testSettingsMigration() throws {

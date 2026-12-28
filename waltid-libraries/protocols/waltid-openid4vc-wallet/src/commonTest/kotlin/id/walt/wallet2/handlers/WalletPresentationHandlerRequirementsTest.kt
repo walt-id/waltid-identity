@@ -40,6 +40,10 @@ import id.waltid.openid4vp.wallet.request.AuthorizationRequestResolver
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
 import io.ktor.http.Url
 import io.ktor.http.URLBuilder
+import id.walt.wallet2.history.RecordingHistory
+import id.walt.wallet2.history.WalletHistoryEvent
+import id.walt.wallet2.history.WalletHistoryStore
+import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -215,6 +219,26 @@ class WalletPresentationHandlerRequirementsTest {
             PreviewSessionFailureReason.UNKNOWN,
             error.reason,
         )
+    }
+
+    @Test
+    fun cancelledHistoryWriteReleasesPreviewEvenWhenAnotherWalletHoldsTheLock() = runTest {
+        val history = object : WalletHistoryStore by RecordingHistory() {
+            override suspend fun record(event: WalletHistoryEvent) {
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    WalletPresentationHandler.eraseInactiveHistory(Wallet("other"), null) { delay(1) }
+                }
+                currentCoroutineContext().cancel()
+                yield()
+            }
+        }
+        val wallet = Wallet("cancelled-preview", history = history)
+        val creation = async {
+            WalletPresentationHandler.rememberPreviewedAuthorizationRequest(
+                wallet, readyPreview(Url("openid4vp://authorize"), "cancelled"))
+        }
+        assertFailsWith<CancellationException> { creation.await() }
+        assertEquals(true, WalletPresentationHandler.eraseInactiveHistory(wallet, null) { true })
     }
 
     @Test

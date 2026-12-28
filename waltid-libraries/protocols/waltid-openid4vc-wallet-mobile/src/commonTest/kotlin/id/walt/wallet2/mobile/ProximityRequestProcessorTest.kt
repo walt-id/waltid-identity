@@ -81,6 +81,10 @@ import id.walt.wallet2.data.StoredCredential
 import id.walt.wallet2.data.Wallet
 import id.walt.wallet2.data.WalletCredentialStore
 import id.walt.wallet2.data.withImportedHolderKeyBinding
+import id.walt.wallet2.history.HistoryEntry
+import id.walt.wallet2.history.HistoryOutcome
+import id.walt.wallet2.history.WalletHistoryEvent
+import id.walt.wallet2.history.WalletHistoryStore
 import id.walt.wallet2.mobile.proximity.ProximityAction
 import id.walt.wallet2.mobile.proximity.ProximityActionResult
 import id.walt.wallet2.mobile.proximity.ProximityApplicationAuthorization
@@ -1524,6 +1528,17 @@ class ProximityRequestProcessorTest {
             assertEquals(0u, first.status)
             val returned = first.documents!!.single().issuerSigned.namespaces!!.getValue("org.iso.18013.5.1").entries
             assertEquals(setOf("given_name", "family_name"), returned.map { it.value.elementIdentifier }.toSet())
+            val events = fixture.observed.associateBy { it.id }.values
+            assertTrue(events.first().links.matches(fixture.wallet.findCredential("mdl-1")!!))
+            assertTrue(events.last().links.credentialIds.isEmpty())
+            val transactions = events.map { it.facts }
+            assertEquals(2, transactions.size)
+            assertEquals(returned.map { it.value.elementIdentifier }.toSet(),
+                transactions.first().constructed.map { it.path.last() }.toSet())
+            assertTrue(transactions.first().disclosed.isEmpty())
+            assertEquals(HistoryOutcome.DeliveryUnconfirmed, transactions.first().outcome)
+            assertTrue(transactions.last().disclosed.isEmpty())
+            assertEquals(HistoryOutcome.Failed, transactions.last().outcome)
             assertEquals(0u, result.response.status)
             assertNull(result.response.documents)
             val document = assertNotNull(result.unsatisfiedRequest).documents.single()
@@ -2076,6 +2091,11 @@ class ProximityRequestProcessorTest {
         val priorResponses: List<DeviceResponse> = emptyList(),
     )
 
+    internal suspend fun sentHistory() = withFixture { fixture ->
+        wireExchange(fixture, requestWithNames("given_name"))
+        fixture.observed
+    }
+
     private suspend fun wireExchange(
         fixture: Fixture,
         request: DeviceRequest,
@@ -2222,8 +2242,17 @@ class ProximityRequestProcessorTest {
         }
         val keyStore = InMemoryKeyStore().also { it.addCrypto2Key(holderKey) }
         val credentialStore = InMemoryCredentialStore()
+        val observed = mutableListOf<WalletHistoryEvent>()
         val wallet = Wallet(
             id = "proximity-request-processor",
+            history = object : WalletHistoryStore {
+                override suspend fun record(event: WalletHistoryEvent) { observed += event }
+                override suspend fun get(id: String) = error("Unexpected history read")
+                override suspend fun update(id: String, change: (HistoryEntry) -> WalletHistoryEvent?) =
+                    error("Unexpected history update")
+                override suspend fun purge(id: String) = error("Unexpected history purge")
+                override suspend fun page(type: String?, cursor: String?, limit: Int) = error("Unexpected history page read")
+            },
             keyStores = listOf(keyStore),
             credentialStores = listOf(credentialStore),
         )
@@ -2238,6 +2267,7 @@ class ProximityRequestProcessorTest {
             assertNotNull(readerKey.capabilities.publicKeyExporter).exportPublicKey()
         ).toCoseKey()
         return Fixture(
+            observed = observed,
             wallet = wallet,
             runtime = runtime,
             readerEphemeralKey = ExactCbor.of(
@@ -2469,6 +2499,7 @@ class ProximityRequestProcessorTest {
     }
 
     private class Fixture(
+        val observed: MutableList<WalletHistoryEvent>,
         val wallet: Wallet,
         val runtime: CryptoRuntime,
         val readerEphemeralKey: ExactCbor<CoseKey>,
