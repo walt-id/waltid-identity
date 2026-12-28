@@ -113,6 +113,26 @@ public struct IssuanceResultContent: View {
     }
 }
 
+public struct CredentialSummaryLink: View {
+    let summary: CredentialCardSummary
+    let open: () -> Void
+
+    public init(summary: CredentialCardSummary, open: @escaping () -> Void) {
+        self.summary = summary
+        self.open = open
+    }
+
+    public var body: some View {
+        Button(action: open) {
+            HStack {
+                CredentialSummaryRow(summary: summary)
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+            }.padding(16).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}
+
 private struct SavedCredentialRow: View {
     let credential: CredentialSummary
     let revision: UInt
@@ -121,15 +141,10 @@ private struct SavedCredentialRow: View {
     @Environment(\.walletReviewNavigationAvailable) private var hasNavigation
     @Environment(\.retainWalletReceipt) private var retainReceipt
     var body: some View {
-        Button {
+        CredentialSummaryLink(summary: .stored(from: credential)) {
             retainReceipt()
             detailsOpen = true
-        } label: {
-            HStack {
-                CredentialSummaryRow(summary: .stored(from: credential))
-                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tint)
-            }.padding(16).contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityIdentifier("issuance-saved-\(credential.id)")
+        }.accessibilityIdentifier("issuance-saved-\(credential.id)")
         .walletReviewDestination(isPresented: $detailsOpen) {
             if hasNavigation {
                 WalletDetailPage(String(localized: "Credential information", bundle: .module)) {
@@ -179,7 +194,9 @@ private struct PendingCredentialRow: View {
         VStack(alignment: .leading, spacing: 8) {
             CredentialSummaryRow(summary: summary)
             if credential.status == .awaitingIssuer, let interval = credential.intervalSeconds, interval > 0 {
-                Text(String(format: String(localized: "Allow %lld seconds between checks.", bundle: .module), interval))
+                Text(interval == 1
+                    ? String(localized: "Allow one second between checks.", bundle: .module)
+                    : String(format: String(localized: "Allow %lld seconds between checks.", bundle: .module), interval))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if credential.canResume {
