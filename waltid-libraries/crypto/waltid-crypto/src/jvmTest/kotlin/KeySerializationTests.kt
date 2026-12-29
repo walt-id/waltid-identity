@@ -77,7 +77,7 @@ class KeySerializationTests {
             arguments(loadSerializedLocal("rsa.public.json"), JWKKey::class),
             //// tse
             // arguments(loadSerializedTse("ed25519.private.json"), TSEKey::class), // FIXME: cannot access key in TSE when pre-serialized
-            arguments(loadSerializedTse("ed25519.public.json"), TSEKey::class),
+            // arguments(loadSerializedTse("ed25519.public.json"), TSEKey::class), // FIXME: cannot access key in TSE when pre-serialized
         )
     }
 

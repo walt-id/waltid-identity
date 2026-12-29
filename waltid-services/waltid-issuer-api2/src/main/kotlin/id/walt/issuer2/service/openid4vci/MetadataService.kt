@@ -14,6 +14,7 @@ import id.walt.crypto2.jose.Jwk
 import id.walt.crypto2.keys.EncodedKey
 import id.walt.crypto2.keys.StoredKey
 import id.walt.crypto2.keys.publicOnly
+import id.walt.crypto2.keys.toPublicJwk
 import id.walt.crypto2.migration.v1.V1PublicKeyReference
 import id.walt.crypto2.migration.v1.v1PublicKeyReference
 import id.walt.crypto2.serialization.BinaryData
@@ -210,14 +211,27 @@ class MetadataService @JvmOverloads constructor(
                     session.issuanceRequests.map { it.issuerKey.toString() }
                 }
 
+        // A `tse` token key carries no public half in its config, so the list above skips it. Its crypto2 key holds
+        // the public key in its record, and publishing it needs no call to Vault.
+        val tokenKeyFromCrypto2 = crypto2TokenSigningKey
+            ?.takeIf { publicJwkWithKid(tokenSigningKeyConfig) == null }
+            ?.let { crypto2PublicJwkWithKid(it) }
+
         return buildJsonObject {
             put("keys", buildJsonArray {
-                configuredKeys
-                    .mapNotNull { serialized -> publicJwkWithKid(serialized) }
+                (listOfNotNull(tokenKeyFromCrypto2) + configuredKeys.mapNotNull { serialized -> publicJwkWithKid(serialized) })
                     .deduplicated()
                     .forEach { add(it) }
             })
         }
+    }
+
+    /** [signingKey]'s public JWK under the `kid` its tokens carry. */
+    private suspend fun crypto2PublicJwkWithKid(signingKey: Crypto2JwtSigningKey): JsonObject? {
+        val exporter = signingKey.key.capabilities.publicKeyExporter ?: return null
+        val jwk = exporter.exportPublicKey().toPublicJwk(signingKey.key.spec)
+        val publicJwk = json.parseToJsonElement(jwk.data.toByteArray().decodeToString()).jsonObject
+        return JsonObject(publicJwk.toMutableMap().apply { put("kid", JsonPrimitive(signingKey.keyId)) })
     }
 
     /**
