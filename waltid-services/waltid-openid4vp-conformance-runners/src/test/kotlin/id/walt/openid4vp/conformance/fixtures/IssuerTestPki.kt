@@ -40,6 +40,8 @@ import java.util.Date
 /** Per-run credential signer and fresh, signed CRL; only committed public test keys are used. */
 internal class IssuerTestPki(
     crlUrl: String,
+    signerPublicKey: java.security.PublicKey = ECKey.parse(TestKeyMaterial.CREDENTIAL_ISSUER_KEY_WITH_X5C).toECPublicKey(),
+    issuingCountry: String? = null,
 ) {
     val trustAnchorPem: String
     val signerCertificate: ByteArray
@@ -79,10 +81,16 @@ internal class IssuerTestPki(
         additionalVerifierJwks = Json.parseToJsonElement(JSONObjectUtils.toJSONString(
             mapOf("keys" to listOf(jwk)))).let { it as JsonObject }
         // Reuse only the public test CA key, adding the IACA issuer alternative name.
+        val iacaName = issuingCountry?.let {
+            X500NameBuilder(BCStyle.INSTANCE)
+                .addRDN(BCStyle.C, it)
+                .addRDN(BCStyle.O, "walt.id")
+                .addRDN(BCStyle.CN, "OSS issuer2 local mDL test IACA").build()
+        } ?: rootName
         val rootBuilder = JcaX509v3CertificateBuilder(
-            rootName, originalRoot.serialNumber,
+            iacaName, originalRoot.serialNumber,
             originalRoot.notBefore, originalRoot.notAfter,
-            rootName, originalRoot.publicKey,
+            iacaName, originalRoot.publicKey,
         )
         (originalRoot.criticalExtensionOIDs + originalRoot.nonCriticalExtensionOIDs).forEach { oid ->
             rootBuilder.addExtension(ASN1ObjectIdentifier(oid), oid in originalRoot.criticalExtensionOIDs,
@@ -103,12 +111,16 @@ internal class IssuerTestPki(
             .build()
         val now = Instant.now()
         root.checkValidity(Date.from(now))
-        val publicKey = ECKey.parse(TestKeyMaterial.CREDENTIAL_ISSUER_KEY_WITH_X5C).toECPublicKey()
+        val publicKey = signerPublicKey
         val extensions = JcaX509ExtensionUtils()
-        val authorityKeyId = extensions.createAuthorityKeyIdentifier(root)
+        val authorityKeyId = extensions.createAuthorityKeyIdentifier(root.publicKey)
+        // Issuer2 rounds MSO signing times down to a UTC half-day. Cover that boundary
+        // so its certificate validity guard does not clamp the MSO to a precise issue time.
+        val signerStart = if (issuingCountry == null) now.minusSeconds(60)
+            else maxOf(root.notBefore.toInstant(), now.truncatedTo(ChronoUnit.DAYS))
         val builder = JcaX509v3CertificateBuilder(
             issuer, BigInteger(128, SecureRandom()).setBit(127),
-            Date.from(now.minusSeconds(60)), Date.from(minOf(now.plus(400, ChronoUnit.DAYS),
+            Date.from(signerStart), Date.from(minOf(now.plus(400, ChronoUnit.DAYS),
                 root.notAfter.toInstant().minusSeconds(60))), subject, publicKey,
         )
         builder.addExtension(Extension.subjectKeyIdentifier, false, extensions.createSubjectKeyIdentifier(publicKey))

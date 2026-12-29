@@ -11,6 +11,9 @@ CONFORMANCE_SUITE_EXPECTED_SHORT_REVISION="db1080a"
 CONFORMANCE_SUITE_EXPECTED_TAG="release-v5.2.3"
 CONFORMANCE_SUITE_EXPECTED_VERSION="5.2.4"
 export CONFORMANCE_SUITE_SOURCE_DIR
+if [[ "${OPENID4VCI_CONFORMANCE_PRESET:-}" == haip-full-issuer ]]; then
+  exec bash "$RUNNER_DIR/run-haip-full-issuer.sh"
+fi
 BASE_TRUSTSTORE="$RUNNER_DIR/conformance-truststore.jks"
 TRUSTSTORE="$RUNNER_DIR/build/conformance/conformance-truststore.jks"
 CLIENT_ATTESTER_JWK_FILE="$RUNNER_DIR/src/test/resources/keys/attester-key.json"

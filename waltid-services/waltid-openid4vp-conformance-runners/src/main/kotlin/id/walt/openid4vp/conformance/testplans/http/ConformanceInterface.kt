@@ -109,9 +109,9 @@ class ConformanceInterface(
     }
 
     /** Get conformance suite version (mostly for healthcheck) */
-    suspend fun getServerVersion() =
-        conformanceHttp.get("/api/server")
-            .body<JsonObject>()["version"]?.jsonPrimitive?.content
+    suspend fun getServerInfo(): JsonObject = conformanceHttp.get("/api/server").body()
+
+    suspend fun getServerVersion() = getServerInfo()["version"]?.jsonPrimitive?.content
 
     /**
      * Every test module the suite publishes, keyed by module name, with its variant metadata.

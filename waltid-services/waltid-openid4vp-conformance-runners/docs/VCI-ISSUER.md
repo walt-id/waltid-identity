@@ -1187,3 +1187,77 @@ Stop and remove the local conformance containers when their logs are no longer n
 ```bash
 docker compose -f docker-compose-walt.yml down
 ```
+
+## Local full HAIP issuer matrix
+
+From the unified checkout, run
+
+```bash
+CONFORMANCE_SUITE_SOURCE_DIR=/path/to/conformance-suite \
+OPENID4VCI_CONFORMANCE_PRESET=haip-full-issuer \
+bash waltid-identity/waltid-services/waltid-openid4vp-conformance-runners/run-issuer-conformance-local.sh
+```
+
+Use the release-v5.3.4 checkout at `23353b36957d6466010de767c812d2c91ed37638`.
+The launcher uses Java 21, Maven (when building the suite jar), Docker with MongoDB
+6.0.28, Caddy, OpenSSL, keytool, unzip, jq, Python 3 and the runner's Playwright
+Chromium installation. It binds the suite, its TLS proxy, OSS issuer2 and a
+synthetic upstream login provider to loopback. The upstream provider registers
+the issuer callback and supports both consent and cancellation. Each approved
+login gets a single-use code. Issuer2 trusts the fixture's public signing keys
+for ID tokens issued to `issuer-api`. The fixture echoes the login nonce when
+present. Each plan has a distinct suite alias. Both wallet client IDs for the
+plan are registered with Issuer2 for that alias's exact PAR error callback.
+
+The OIDF plan `oid4vci-1_0-issuer-haip-test-plan` takes two selectors,
+`credential_format` and `vci_authorization_code_flow_variant`. The runner creates
+each combination twice, selecting a different credential proof through the issuer
+configuration ID.
+
+| Format | Authorization-code initiation | JWT proof | Standalone attestation proof |
+| --- | --- | ---: | ---: |
+| `sd_jwt_vc` | `wallet_initiated` | 63 | 63 |
+| `sd_jwt_vc` | `issuer_initiated` | 63 | 63 |
+| `mdoc` | `wallet_initiated` | 63 | 63 |
+| `mdoc` | `issuer_initiated` | 63 | 63 |
+
+Each cell counts cases from the pinned suite, including 23 OpenID4VCI and
+40 FAPI cases. Plain and encrypted responses run within the same plan.
+The runner executes every offered case and compares each plan against
+[`haip-issuer-5.3.4.json`](../src/main/resources/haip-issuer-5.3.4.json)
+by module name and full variant. Review this inventory when upgrading the suite.
+
+Each issuer-initiated offer uses the profile matched to
+the selected configuration ID. Wallet-initiated issuance uses that configuration's
+scope. The mdoc signer names issuer2's local signed CRL. The suite requires a
+status-list anchor even when the credential has no status entry. These profiles
+use the test issuer CA for that setting and issue credentials without status lists.
+
+The full HAIP issuer runner requires an executed pass in every plan. It accepts a
+completed skip for the invalid JWT signature test only with standalone attestation.
+Batch issuance may be skipped only when both the issuer configuration and published
+metadata omit batch support. The supplied fixture configures a batch size of ten,
+so each plan must include a passing batch test. Any other skip fails the run.
+Terminal warnings, reviews, failures and blocked cases also fail this strict check.
+Intermediate log findings remain visible alongside the final verdict.
+An empty or unreadable log blocks a pass or skip. Failures, warnings and reviews retain
+their verdict and original detail, with a separate `evidenceError`. Each plan
+saves `coverageProblems` before execution, so a regenerated summary identifies
+missing variants even if duplicate cases keep the offered count unchanged.
+
+The launcher writes `provenance.json` alongside `issuer.sha` and `unified.sha`.
+The summary shows each checkout's commit and clean or dirty state at launch.
+Dirty issuer and unified builds are allowed for development. Their SHA-256
+fingerprints cover staged, unstaged and non-ignored untracked changes without
+saving file names or contents in the provenance record. The unified checkout
+excludes the separately checked out repositories. A fingerprint identifies
+changes but cannot restore them. Commit local changes before collecting evidence
+that others can reproduce from the recorded revisions. The suite must be clean.
+
+Each invocation prints a fresh directory under `build/reports/haip-issuer/`.
+It contains the reported suite build, source revisions, metadata, complete plan
+inventories and one JSON report per format, flow and proof. Each case starts
+blocked until its result arrives. The summary reconciles terminal outcomes and
+lists log-level warnings, failures and review items. Reports and raw runtime
+files are local and can contain test credentials. To regenerate the summary
+for an interrupted run, pass its directory to `python3 haip-issuer-summary.py`.
