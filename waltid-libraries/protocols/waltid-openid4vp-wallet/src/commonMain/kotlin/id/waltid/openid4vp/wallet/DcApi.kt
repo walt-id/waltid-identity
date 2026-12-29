@@ -31,13 +31,11 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * OpenID4VP 1.0 Appendix A exchange protocol values accepted by this wallet.
- *
- * Unsigned and signed compact Request Objects are implemented. The `openid4vp-v1-multisigned`
- * value defined by Appendix A fails closed with [UnsupportedDcApiProtocolException].
  */
 public enum class DcApiRequestProtocol(public val value: String) {
     OPENID4VP_V1_UNSIGNED("openid4vp-v1-unsigned"),
     OPENID4VP_V1_SIGNED("openid4vp-v1-signed"),
+    OPENID4VP_V1_MULTISIGNED("openid4vp-v1-multisigned"),
     ;
 
     public companion object {
@@ -136,8 +134,8 @@ public object DcApiWallet {
      * `expected_origins` are ignored: the platform-asserted origin is the sole requester identity.
      *
      * For [DcApiRequestProtocol.OPENID4VP_V1_SIGNED], `data.request` is a compact Request Object.
-     * The signature is authenticated with [trustConfiguration], and the platform origin must appear
-     * in the Request Object's `expected_origins`.
+     * For [DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED], it is a General JSON JWS object.
+     * Both require an authenticated signature and the platform origin in `expected_origins`.
      */
     public suspend fun resolveRequest(
         protocol: String,
@@ -158,7 +156,8 @@ public object DcApiWallet {
                     effectiveClientMetadata = authorizationRequest.clientMetadata,
                 )
             }
-            DcApiRequestProtocol.OPENID4VP_V1_SIGNED -> resolveSignedRequest(
+            DcApiRequestProtocol.OPENID4VP_V1_SIGNED,
+            DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED -> resolveSignedRequest(
                 protocol = requestProtocol,
                 data = data,
                 origin = validatedOrigin,
@@ -327,21 +326,31 @@ public object DcApiWallet {
         origin: String,
         trustConfiguration: ClientIdTrustConfiguration,
     ): ResolvedDcApiRequest {
+        fun validatePlatformRequest(resolved: ResolvedAuthorizationRequest) {
+            requireExpectedOrigin(resolved.authorizationRequest, origin)
+            validateAuthorizationRequest(resolved.authorizationRequest)
+        }
+
         require(data["request_uri"] == null || data["request_uri"] == JsonNull) {
-            "openid4vp-v1-signed must not fetch a Request Object from request_uri"
+            "Signed DC API requests must not fetch a Request Object from request_uri"
         }
-        val requestObject = data["request"]?.jsonPrimitive?.contentOrNull
-        require(!requestObject.isNullOrBlank()) {
-            "openid4vp-v1-signed must contain a Request Object"
+        val resolved = if (protocol == DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED) {
+            // Once a signer is authenticated, a failed registration must not select a different signer.
+            AuthorizationRequestResolver.resolveMultisignedRequestObject(
+                request = requireNotNull(data["request"] as? JsonObject) { "Expected a General JSON JWS object" },
+                trustConfiguration = trustConfiguration,
+            ).also(::validatePlatformRequest).validateRegistrationCertificates(trustConfiguration)
+        } else {
+            val requestObject = data["request"]?.jsonPrimitive?.contentOrNull
+            require(!requestObject.isNullOrBlank()) {
+                "openid4vp-v1-signed must contain a Request Object"
+            }
+            AuthorizationRequestResolver.resolveInlineRequestObject(
+                requestObject = requestObject,
+                trustConfiguration = trustConfiguration,
+                validateAuthenticatedRequest = ::validatePlatformRequest,
+            )
         }
-        val resolved = AuthorizationRequestResolver.resolveInlineRequestObject(
-            requestObject = requestObject,
-            trustConfiguration = trustConfiguration,
-            validateAuthenticatedRequest = {
-                requireExpectedOrigin(it.authorizationRequest, origin)
-                validateAuthorizationRequest(it.authorizationRequest)
-            },
-        )
         return ResolvedDcApiRequest(
             protocol = protocol,
             origin = origin,
@@ -360,7 +369,7 @@ public object DcApiWallet {
     private fun requireExpectedOrigin(request: AuthorizationRequest, origin: String) {
         val expectedOrigins = request.expectedOrigins.orEmpty()
         if (expectedOrigins.isEmpty()) {
-            throw DcApiOriginMismatchException("openid4vp-v1-signed requires expected_origins")
+            throw DcApiOriginMismatchException("Signed DC API requests require expected_origins")
         }
         val canonicalExpected = expectedOrigins.mapNotNull { candidate ->
             runCatching { canonicalizePlatformOrigin(candidate) }.getOrNull()
