@@ -407,11 +407,13 @@ final class MockWalletUITests: XCTestCase {
         let footer = app.otherElements["wallet.footer"]
         XCTAssertTrue(header.exists && footer.exists)
         func visible() -> Bool {
-            element.isHittable && element.frame.minY >= header.frame.maxY + 8
-                && element.frame.maxY <= footer.frame.minY - 8
+            guard element.isHittable else { return false }
+            let frame = element.frame
+            return frame.minY >= header.frame.maxY + 8 && frame.maxY <= footer.frame.minY - 8
         }
         // Hittability alone can include content underneath the fixed footer.
-        for _ in 0..<20 where !visible() {
+        for _ in 0..<20 {
+            if visible() { return }
             let top = header.frame.maxY + 8
             let bottom = footer.frame.minY - 8
             let origin = app.coordinate(withNormalizedOffset: .zero)

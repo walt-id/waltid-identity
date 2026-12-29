@@ -234,7 +234,10 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
             guard let element = match(), element.isHittable else { return false }
             return element.frame.maxY <= (action?.frame.minY ?? .infinity)
         }
-        for _ in 0..<10 where !visible() { app.swipeUp(velocity: .slow) }
+        for _ in 0..<10 {
+            if visible() { return }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(visible(), "Control unavailable: " + (match()?.description ?? "no hittable match"))
     }
 
