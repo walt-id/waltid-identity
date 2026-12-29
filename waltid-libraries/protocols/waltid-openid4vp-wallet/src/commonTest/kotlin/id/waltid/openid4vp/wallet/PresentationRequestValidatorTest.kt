@@ -447,7 +447,7 @@ class PresentationRequestValidatorTest {
         val modes = listOf(null, OpenID4VPResponseMode.FRAGMENT, OpenID4VPResponseMode.QUERY, OpenID4VPResponseMode.FORM_POST)
         for (mode in modes + OpenID4VPResponseMode.DIRECT_POST_RESPONSES) {
             val ambiguous = request(redirectUri = callback).copy(responseMode = mode)
-            assertFailsWith<IllegalArgumentException>("mode=$mode") { validate(ambiguous) }
+            assertFailsWith<ConflictingPresentationDestinationsException>("mode=$mode") { validate(ambiguous) }
         }
     }
 
