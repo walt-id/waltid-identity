@@ -30,7 +30,18 @@ import java.io.File
 @EnterpriseMobileTest
 class BatchIssuanceE2ETest {
     @org.junit.After
-    fun clearTestIssuer() { testIssuerOrigin = null }
+    fun cleanUp() {
+        testIssuerOrigin = null
+        // History survives Activity relaunch. Unwind a failed test's technical, card and
+        // issuance pages before the next test unlocks the same wallet.
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        for (depth in 1..3) {
+            if (!device.hasObject(By.res("history.back"))) break
+            device.pressBack()
+            device.waitForIdle()
+        }
+        if (device.hasObject(By.res("history.close"))) clickByTag(device, "history.close")
+    }
 
     @Test
     fun explicitCopiesSurviveActivityRelaunch() = runBlocking {
@@ -82,14 +93,19 @@ class BatchIssuanceE2ETest {
         screenshot(device, "history-issuance")
         val cardIds = receivedIds.map { it.removePrefix("wallet.credentialCard.") }
         for (card in cardIds) {
+            val credentialPage = "history.credential.$card"
+            val technicalPage = "history.technical.$card"
             clickByTag(device, "history.card." + card)
+            assertNotNull("Wrong credential opened", waitForResource(device, credentialPage, 10_000))
             clickByTag(device, "credential-technical-details")
+            assertNotNull("Technical details missing for selected card", waitForResource(device, technicalPage, 10_000))
             if (card == cardIds.first()) {
                 launchAndUnlock(context, device, initializeSigningIdentity = false)
-                assertResourceVisibleAfterScrolling(device, "history.technical." + card, "Unlock did not restore the original card's technical details", 15_000)
+                assertNotNull("Unlock did not restore the original card's technical details",
+                    waitForResource(device, technicalPage, 15_000))
             }
             device.pressBack()
-            assertResourceVisibleAfterScrolling(device, "credential-technical-details", "Back did not restore card", 10_000)
+            assertNotNull("Back did not restore the selected card", waitForResource(device, credentialPage, 10_000))
             device.pressBack()
             assertResourceVisibleAfterScrolling(device, "history.card." + card, "Back did not restore issuance", 10_000)
         }
