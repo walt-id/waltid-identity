@@ -193,7 +193,8 @@ If a reader briefly drops the field while probing NDEF, the adapter can keep
 the same emulation session open. The shared router must first clear idle
 per-field state. In-flight commands, committed handovers and direct retrieval
 cannot restart this way. A completed conventional handover can continue over
-BLE after the NFC sheet closes.
+BLE after the NFC sheet closes. The checkmark confirms that the phone sent
+the complete Handover Select. Consent and verification still follow over BLE.
 
 After a terminal reply, the GATT End write has a 30-second inactivity timeout.
 Once it returns, the transport waits for peer disconnect or up to one more

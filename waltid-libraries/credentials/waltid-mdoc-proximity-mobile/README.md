@@ -115,7 +115,15 @@ to request their sharing UI once per idle field. The service rejects this
 command. The selection conveys no reader identity or disclosure permission.
 For a brief field loss during a conventional probe, platform hosts can call
 `NfcHostApduRouter.tryResetAfterFieldLoss()`. Only a successful reset permits
-a fresh application selection on that session. Close on failure.
+a fresh application selection on that session. Otherwise, check
+`canCompleteHandoverOnFieldLoss()` before treating the disconnect as a failure.
+
+Hosts with asynchronous NFC writes should use `processForDelivery()` and
+call `delivered()` on the reply after each successful platform write. On
+failure, deactivate the router. Bluetooth can connect while the reader is
+still reading Handover Select. The wallet waits for delivery of the final
+bytes before it closes NFC. The synchronous `process()` API treats returning
+the reply as delivery to the host.
 
 After a conventional handover the Android host stops accepting APDUs. If it
 acquired a foreground service preference, it keeps that preference until the

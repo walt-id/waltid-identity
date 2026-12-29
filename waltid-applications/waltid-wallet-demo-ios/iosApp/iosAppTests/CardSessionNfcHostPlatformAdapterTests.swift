@@ -140,7 +140,7 @@ final class IOSNfcHostPlatformAdapterTests: XCTestCase {
         let readHandover = Data([0, 0xb0, 0, 0, 0])
         let bridge = IOSNfcHostBridge(environment: FakeNfcEnvironment(session: card))
         guard case let .ready(prepared) = await bridge.prepare(
-            process: { await callbacks.process($0) },
+            process: { command in await callbacks.process(command) },
             deactivate: { await callbacks.deactivate($0) },
             tryResetAfterFieldLoss: { await callbacks.commands.last == selectNdef }
         ) else { return XCTFail("Preparation failed") }
@@ -301,6 +301,8 @@ final class IOSNfcHostPlatformAdapterTests: XCTestCase {
         await assertEventually { await last.responseCount == 1 }
         await finishPresentation(session: session)
         await closing.value
+        let deliveries = await router.deliveryCount
+        XCTAssertEqual(deliveries, 2)
         let firstResponses = await first.responses
         let lastResponses = await last.responses
         XCTAssertEqual(firstResponses, [Data([0x01, 0x61, 0x01])])
@@ -308,9 +310,29 @@ final class IOSNfcHostPlatformAdapterTests: XCTestCase {
         XCTAssertEqual(session.stopStatuses, [.success])
     }
 
+    func testLossDuringPlatformWriteDoesNotAcknowledgeALateReturn() async throws {
+        let session = FakeNfcCardSession()
+        let router = FakeNfcRouter(response: Data([0x90, 0x00]), handoverSelectRead: true)
+        let core = IOSCardSessionCore(generation: 1, environment: FakeNfcEnvironment(session: session), router: router)
+        let gate = BlockingNfcRouter(response: Data())
+        let apdu = FakeNfcAPDU(payload: Data([0x00, 0xc0, 0x00, 0x00])) {
+            _ = try await gate.process(Data())
+        }
+        try await core.prepare()
+        session.emit(.readerDetected)
+        session.emit(.received(apdu))
+        await gate.waitUntilEntered()
+        session.emit(.readerDeselected)
+        await assertEventually { session.invalidateCount == 1 }
+        await gate.release()
+        await assertEventually { await router.deactivations == [.peerDisconnected] }
+        let deliveries = await router.deliveryCount
+        XCTAssertEqual(deliveries, 0)
+    }
+
     func testReaderLossInterruptsSuccessfulCloseWaitingForResponseFragments() async throws {
         let session = FakeNfcCardSession()
-        let router = FakeNfcRouter(response: Data([0x01, 0x61, 0x01]))
+        let router = FakeNfcRouter(response: Data([0x01, 0x61, 0x01]), handoverSelectRead: true)
         let core = IOSCardSessionCore(generation: 1, environment: FakeNfcEnvironment(session: session), router: router)
         let first = FakeNfcAPDU(payload: Data([0x00, 0xc3, 0x00, 0x00]))
         try await core.prepare()
@@ -323,6 +345,31 @@ final class IOSNfcHostPlatformAdapterTests: XCTestCase {
         await closing.value
         await assertEventually { await router.deactivations == [.peerDisconnected] }
         XCTAssertEqual(session.stopStatuses, [.failure])
+    }
+
+    func testReaderDeselectsAfterHandoverSelectBeforeBluetoothConnects() async throws {
+        let session = FakeNfcCardSession()
+        let callbacks = BridgeNfcCallbacks(response: Data([0x90, 0x00]))
+        let deliveries = DeliveryCount()
+        let bridge = IOSNfcHostBridge(environment: FakeNfcEnvironment(session: session))
+        guard case let .ready(prepared) = await bridge.prepare(
+            process: { IOSNfcHostReply(await callbacks.process($0), delivered: deliveries.record) },
+            deactivate: { await callbacks.deactivate($0) },
+            tryResetAfterFieldLoss: { false },
+            canCompleteHandoverOnFieldLoss: { deliveries.value == 1 }
+        ) else { return XCTFail("Preparation failed") }
+        session.emit(.readerDetected)
+        session.emit(.received(FakeNfcAPDU(payload: Data([0x00, 0xb0, 0x00, 0x00, 0x00]))))
+        await assertEventually { deliveries.value == 1 }
+
+        session.emit(.readerDeselected)
+        await assertEventually { await !callbacks.deactivations.isEmpty }
+        await prepared.close(reason: .handoverCompleted)
+
+        let reasons = await callbacks.deactivations
+        XCTAssertEqual(reasons, [.handoverCompleted])
+        XCTAssertEqual(session.stopStatuses, [.success])
+        XCTAssertEqual(session.invalidateCount, 1)
     }
 
     func testCompletedHandoverStopsNfcEmulationAsSuccess() async throws {
@@ -424,6 +471,8 @@ final class IOSNfcHostPlatformAdapterTests: XCTestCase {
 
         await assertEventually { await router.deactivations == [.peerDisconnected] }
         let responses = await apdu.responses
+        let deliveries = await router.deliveryCount
+        XCTAssertEqual(deliveries, 0)
         XCTAssertEqual(responses.count, 2)
         XCTAssertEqual(session.stopStatuses, [.failure])
         XCTAssertEqual(session.invalidateCount, 1)
@@ -922,29 +971,46 @@ private actor FakeNfcAPDU: IOSNfcCardSessionAPDU {
     }
 }
 
+private final class DeliveryCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func record() { lock.withLock { count += 1 } }
+}
+
 private actor SequenceNfcRouter: IOSNfcHostApduRouting {
+    private let deliveries = DeliveryCount()
+    var deliveryCount: Int { deliveries.value }
     private(set) var deactivations: [IOSNfcHostBridgeCloseReason] = []
     private var responses: [Data]
     init(responses: [Data]) { self.responses = responses }
-    func process(_ command: Data) async throws -> Data { responses.removeFirst() }
+    func process(_ command: Data) async throws -> IOSNfcHostReply {
+        IOSNfcHostReply(responses.removeFirst(), delivered: deliveries.record)
+    }
     func deactivate(reason: IOSNfcHostBridgeCloseReason) async { deactivations.append(reason) }
 }
 
 private actor FakeNfcRouter: IOSNfcHostApduRouting {
+    private let deliveries = DeliveryCount()
+    var deliveryCount: Int { deliveries.value }
     private let response: Data
     private let failure: Error?
+    private let handoverSelectRead: Bool
     private(set) var commands: [Data] = []
     private(set) var deactivations: [IOSNfcHostBridgeCloseReason] = []
 
-    init(response: Data, failure: Error? = nil) {
+    init(response: Data, failure: Error? = nil, handoverSelectRead: Bool = false) {
         self.response = response
         self.failure = failure
+        self.handoverSelectRead = handoverSelectRead
     }
 
-    func process(_ command: Data) async throws -> Data {
+    func canCompleteHandoverOnFieldLoss() async -> Bool { handoverSelectRead }
+
+    func process(_ command: Data) async throws -> IOSNfcHostReply {
         commands.append(command)
         if let failure { throw failure }
-        return response
+        return IOSNfcHostReply(response, delivered: deliveries.record)
     }
 
     func deactivate(reason: IOSNfcHostBridgeCloseReason) async {
@@ -983,14 +1049,14 @@ private actor BlockingNfcRouter: IOSNfcHostApduRouting {
         self.response = response
     }
 
-    func process(_ command: Data) async throws -> Data {
+    func process(_ command: Data) async throws -> IOSNfcHostReply {
         entered = true
         enteredContinuation?.resume()
         enteredContinuation = nil
         if !released {
             await withCheckedContinuation { releaseContinuation = $0 }
         }
-        return response
+        return IOSNfcHostReply(response) {}
     }
 
     func waitUntilEntered() async {
@@ -1014,12 +1080,12 @@ private actor CancellationAwareNfcRouter: IOSNfcHostApduRouting {
     private var entered = false
     private(set) var deactivations: [IOSNfcHostBridgeCloseReason] = []
 
-    func process(_ command: Data) async throws -> Data {
+    func process(_ command: Data) async throws -> IOSNfcHostReply {
         entered = true
         enteredContinuation?.resume()
         enteredContinuation = nil
         try await Task.sleep(nanoseconds: 60_000_000_000)
-        return Data([0x90, 0x00])
+        return IOSNfcHostReply(Data([0x90, 0x00])) {}
     }
 
     func waitUntilEntered() async {

@@ -268,12 +268,14 @@ class AndroidMdocHostApduServiceTest {
     fun finalStaticHandoverReadAwaitsHandoverOffTheFrameworkThread() = runBlocking {
         val service = service()
         val handoverEntered = CompletableDeferred<Boolean>()
+        val selected = CompletableDeferred<NfcConnectionHandover>()
         val finishHandover = CompletableDeferred<Unit>()
         val handoverSelect = staticSelect()
         val router = NfcHostApduRouter(
             engagement = NfcEngagementApduProcessor(
                 NfcEngagementConfiguration.Static(ByteString(handoverSelect)),
                 onHandover = {
+                    selected.complete(it)
                     handoverEntered.complete(Looper.myLooper() != Looper.getMainLooper())
                     finishHandover.await()
                 },
@@ -289,9 +291,12 @@ class AndroidMdocHostApduServiceTest {
             assertNull(service.processCommandApdu("00b0000000".hexToByteArray(), null))
             assertTrue(withTimeout(TEST_TIMEOUT_MILLIS) { handoverEntered.await() })
             assertTrue(service.responses.isEmpty())
+            val delivery = selected.await().selectDelivery
+            assertTrue(delivery.isActive)
 
             finishHandover.complete(Unit)
             withTimeout(TEST_TIMEOUT_MILLIS) { service.responded.await() }
+            withTimeout(TEST_TIMEOUT_MILLIS) { delivery.await().getOrThrow() }
             val response = NfcResponseApdu.decode(service.responses.single())
             assertEquals(NfcStatusWord.SUCCESS, response.statusWord)
             assertContentEquals(handoverSelect, response.data.toByteArray().drop(2).toByteArray())

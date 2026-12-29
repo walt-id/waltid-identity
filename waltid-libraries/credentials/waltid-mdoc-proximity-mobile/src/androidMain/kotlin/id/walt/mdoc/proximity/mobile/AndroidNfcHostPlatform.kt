@@ -607,6 +607,7 @@ internal object AndroidNfcSessionRegistry {
     internal interface Router {
         suspend fun process(command: ByteArray): ByteString
         suspend fun deactivate(reason: ProximityCloseReason)
+        fun responseSent(response: ByteString) {}
         val conventionalHandoverStarted: Boolean get() = false
         fun canReplyInline(): Boolean = false
         suspend fun processInline(command: ByteArray): ByteString = process(command)
@@ -618,11 +619,18 @@ internal object AndroidNfcSessionRegistry {
     }
 
     private class CommonRouter(private val delegate: NfcHostApduRouter) : Router {
-        override suspend fun process(command: ByteArray): ByteString = delegate.process(command)
+        private val reply = AtomicReference<NfcHostResponse?>(null)
+        override suspend fun process(command: ByteArray): ByteString =
+            delegate.processForDelivery(command).also(reply::set).bytes
+        override fun responseSent(response: ByteString) {
+            val pending = reply.get() ?: return
+            if (pending.bytes === response && reply.compareAndSet(pending, null)) pending.delivered()
+        }
         override suspend fun deactivate(reason: ProximityCloseReason) = delegate.deactivate(reason)
         override val conventionalHandoverStarted: Boolean get() = delegate.conventionalHandoverStarted
         override fun canReplyInline(): Boolean = resumableAfterFieldLoss()
-        override suspend fun processInline(command: ByteArray): ByteString = delegate.process(command) { yield() }
+        override suspend fun processInline(command: ByteArray): ByteString =
+            delegate.processForDelivery(command) { yield() }.also(reply::set).bytes
         override fun tryResetInline(): Boolean = delegate.tryResetAfterFieldLoss()
         override fun resumableAfterFieldLoss(): Boolean = delegate.resumableAfterFieldLoss
     }
@@ -646,6 +654,7 @@ internal object AndroidNfcSessionRegistry {
         }
 
         fun responseSent(response: ByteString) {
+            router.responseSent(response)
             val bytes = response.toByteArray()
             // 61xx requires another GET RESPONSE; staging or sending the first fragment is not completion.
             if (bytes.size >= 2 && bytes[bytes.size - 2] != 0x61.toByte()) {
