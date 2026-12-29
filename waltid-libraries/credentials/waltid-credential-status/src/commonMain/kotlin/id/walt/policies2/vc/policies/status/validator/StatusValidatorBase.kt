@@ -52,12 +52,22 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
         attribute: T,
         referencedCredential: DigitalCredential?,
         signerAuthorizer: StatusListSignerAuthorizer?,
+    ): Result<Unit> = validateAndReportRevocation(entry, attribute, referencedCredential, signerAuthorizer, null)
+
+    /** Report only a disallowed, authenticated IETF revocation, after all list checks have passed. */
+    suspend fun validateAndReportRevocation(
+        entry: M,
+        attribute: T,
+        referencedCredential: DigitalCredential?,
+        signerAuthorizer: StatusListSignerAuthorizer?,
+        onRevoked: (() -> Unit)?,
     ): Result<Unit> = evaluateWithClock(entry, attribute, referencedCredential, signerAuthorizer,
         null, null, Clock.System::now).fold(
         onFailure = { Result.failure(if (it is CredentialStatusException) it.cause ?: it else it) },
         onSuccess = { evaluated -> runStatusCheck {
-        attribute.requireAllowed(evaluated.value)
-    } })
+            attribute.requireAllowed(evaluated.value, onRevoked.takeIf { entry is IETFEntry && signatureVerifier != null })
+        } },
+    )
 
     /** Evaluate at retrieval time when the caller has not supplied an explicit verification time. */
     suspend fun evaluate(
@@ -142,9 +152,10 @@ abstract class StatusValidatorBase<K : StatusContent, M : StatusEntry, T : Statu
 
 }
 
-internal fun StatusPolicyAttribute.requireAllowed(value: UInt) {
+internal fun StatusPolicyAttribute.requireAllowed(value: UInt, onRevoked: (() -> Unit)? = null) {
     val allowedValues = getAllowedValues()
     if (value !in allowedValues) {
+        if (value == 1u) onRevoked?.invoke()
         throw StatusVerificationError("Status validation failed: expected one of $allowedValues, but got $value")
     }
 }

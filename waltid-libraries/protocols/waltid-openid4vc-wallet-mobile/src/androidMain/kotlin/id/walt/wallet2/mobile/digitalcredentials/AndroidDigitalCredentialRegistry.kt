@@ -265,9 +265,12 @@ public class AndroidDigitalCredentialRegistry(
                             DigitalCredentialFormat.SD_JWT_VC,
                         ),
                         requestProtection = listOf(DigitalCredentialRequestProtection.MULTISIGNED),
-                        responseProtection = listOf(DigitalCredentialResponseProtection.UNENCRYPTED),
-                        supported = false,
-                        unsupportedReason = MULTISIGNED_UNSUPPORTED_REASON,
+                        responseProtection = listOf(
+                            DigitalCredentialResponseProtection.UNENCRYPTED,
+                            DigitalCredentialResponseProtection.JWE,
+                        ),
+                        supported = openIdAvailable,
+                        unsupportedReason = reason(openIdAvailable, "OpenID4VP"),
                     ),
                     DigitalCredentialCapability(
                         protocol = DigitalCredentialProtocols.ISO_MDOC_ANNEX_C,
@@ -439,6 +442,7 @@ public class AndroidDigitalCredentialRegistry(
     internal fun advertisedOpenId4VpProtocols(): List<String> = listOf(
         OpenId4VpRegistry.PROTOCOL_OPENID4VP_1_0_SIGNED,
         OpenId4VpRegistry.PROTOCOL_OPENID4VP_1_0_UNSIGNED,
+        OpenId4VpRegistry.PROTOCOL_OPENID4VP_1_0_MULTISIGNED,
     )
 
     private val applicationContext: Context = context.applicationContext
@@ -464,7 +468,6 @@ public class AndroidDigitalCredentialRegistry(
     ): CredentialRegistrationResult {
         return runCatching {
             val entries = records.map { it.toAndroidEntry() }
-            // Both signed and unsigned requests are supported. Multisigned requests are unsupported.
             val openId4Vp = OpenId4VpRegistry(
                 credentialEntries = entries,
                 id = registryId,
@@ -538,13 +541,6 @@ public class AndroidDigitalCredentialRegistry(
 
         // Vendored, not a dependency. See OPENID4VP-MATCHER.md.
         internal const val OPENID4VP_MATCHER_ASSET = "id/walt/wallet2/mobile/openid4vpmatcher.wasm"
-
-
-
-
-
-        private const val MULTISIGNED_UNSUPPORTED_REASON =
-            "The wallet does not support JWS JSON Serialization request objects"
     }
 }
 

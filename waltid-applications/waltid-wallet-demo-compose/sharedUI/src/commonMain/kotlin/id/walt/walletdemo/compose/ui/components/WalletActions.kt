@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
@@ -20,6 +22,7 @@ internal data class WalletAction(
     val onClick: () -> Unit,
     val enabled: Boolean = true,
     val testTag: String? = null,
+    val destructive: Boolean = false,
 )
 
 /** Intrinsic-width decisions in reading order, wrapping when their labels need more space. */
@@ -53,5 +56,5 @@ private fun WalletAction.modifier(): Modifier = Modifier.heightIn(min = 48.dp)
 
 @Composable
 private fun ActionLabel(action: WalletAction) {
-    Text(action.label)
+    Text(action.label, color = if (action.destructive && action.enabled) MaterialTheme.colorScheme.error else Color.Unspecified)
 }

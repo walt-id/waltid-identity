@@ -652,10 +652,14 @@ object WalletPresentFunctionality2 {
         requestUriPostWalletMetadata = requestUriPostWalletMetadata,
     ).authorizationRequest
 
+    class MissingNonceException : IllegalArgumentException("Authorization Request nonce is required")
+
+    class InvalidTransactionDataException(message: String) : IllegalArgumentException(message)
+
     private fun validateAuthorizationRequest(resolved: ResolvedAuthorizationRequest) {
         val request = resolved.authorizationRequest
         require(!request.clientId.isNullOrBlank()) { "Authorization Request client_id is required" }
-        require(!request.nonce.isNullOrBlank()) { "Authorization Request nonce is required" }
+        if (request.nonce.isNullOrBlank()) throw MissingNonceException()
         require(request.dcqlQuery != null) {
             if (request.scope != null) {
                 "Scope-based DCQL is not configured for this wallet"
@@ -952,6 +956,7 @@ object WalletPresentFunctionality2 {
         transactionDataTypeRegistry: TransactionDataTypeRegistry,
         scaAuthorizer: ScaPresentationAuthorizer?,
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
+        evidence: PresentationEvidence? = null,
     ): Result<DcApiCredentialResponse> = try {
         Result.success(withRegistrationValidity(request.registrationExpiresAt, recheckStatus = request.recheckRegistrationStatus) {
             requireCurrentPresentationReview()
@@ -984,6 +989,7 @@ object WalletPresentFunctionality2 {
             if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
             requireCurrentPresentationReview()
             DcApiWallet.buildResponse(request, vpToken, idToken).also {
+                evidence?.prepared(request.observedRequest(), vpToken, credentials)
                 requireCurrentPresentationReview()
                 if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
             }
@@ -1263,6 +1269,7 @@ object WalletPresentFunctionality2 {
         expectedRequestObjectAudience: String = AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE,
         scaAuthorizer: ScaPresentationAuthorizer?,
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
+        evidence: id.waltid.openid4vp.wallet.presentation.PresentationEvidence? = null,
     ): Result<WalletPresentResult> = walletPresentHandlingWithKey(
         holderKey,
         { _, _ -> PresentationKeys(holderDid, credentialHolderKeyResolver) },
@@ -1279,6 +1286,7 @@ object WalletPresentFunctionality2 {
         beforeCredentialsUsed,
         expectedRequestObjectAudience,
         scaAuthorizer,
+        evidence,
     )
 
     suspend fun walletPresentHandling(
@@ -1368,6 +1376,7 @@ object WalletPresentFunctionality2 {
         expectedRequestObjectAudience: String = AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE,
         scaAuthorizer: ScaPresentationAuthorizer?,
         credentialHolderKeyResolver: CredentialPresentationKeyResolver?,
+        evidence: id.waltid.openid4vp.wallet.presentation.PresentationEvidence? = null,
     ): Result<WalletPresentResult> = walletPresentHandlingWithKey(
         null,
         { _, _ -> PresentationKeys(holderDid, credentialHolderKeyResolver) },
@@ -1384,6 +1393,7 @@ object WalletPresentFunctionality2 {
         beforeCredentialsUsed,
         expectedRequestObjectAudience,
         scaAuthorizer,
+        evidence,
     )
 
     /** Resolve holder choices once, after validating the request and selecting credentials, before signing. */
@@ -1405,6 +1415,7 @@ object WalletPresentFunctionality2 {
         beforeCredentialsUsed: suspend (Int) -> Unit,
         expectedRequestObjectAudience: String,
         scaAuthorizer: ScaPresentationAuthorizer?,
+        evidence: PresentationEvidence? = null,
     ): Result<WalletPresentResult> {
         log.trace { "- Start of Wallet Present Handling -" }
 
@@ -1459,7 +1470,7 @@ object WalletPresentFunctionality2 {
                 // Cancelling matches how the other pre-consent request checks behave (they throw), and 5.1
                 // is still satisfied because no Credential is presented.
                 if (validation.error.code == OID4VPErrorCode.INVALID_TRANSACTION_DATA) {
-                    throw IllegalArgumentException(validation.error.message)
+                    throw InvalidTransactionDataException(validation.error.message)
                 }
                 return@withRegistrationValidity walletRejectHandling(resolvedRequest.requestWithEffectiveMetadata, validation.error.code)
             }
@@ -1529,6 +1540,7 @@ object WalletPresentFunctionality2 {
             requireCurrentPresentationReview()
             // Step 4: Send response.
             if (scaAuthorizer != null) currentCoroutineContext().ensureActive()
+            evidence?.prepared(resolvedRequest, vpToken, credentials)
             val afterVpToken = walletPhaseStart.elapsedNow()
             sendAuthorizationResponse(
                 authorizationRequest,

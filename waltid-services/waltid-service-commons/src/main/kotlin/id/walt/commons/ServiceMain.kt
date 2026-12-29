@@ -2,6 +2,7 @@ package id.walt.commons
 
 import com.github.ajalt.clikt.core.main
 import id.walt.commons.commands.ServiceRunnableCommand
+import id.walt.commons.config.configurationDiagnostic
 import id.walt.commons.config.statics.RunConfiguration
 import io.klogging.logger
 import kotlinx.coroutines.runBlocking
@@ -27,9 +28,17 @@ class ServiceMain(
         try {
             run(args)
         } catch (failure: Throwable) {
-            runBlocking { logger("ServiceMain").error(failure, "${config.name} failed, exiting: ${failure.message}") }
+            val message = "${config.name} failed, exiting"
             // The logger writes asynchronously and may not get to it before the exit.
-            System.err.println("${config.name} failed, exiting: ${failure.stackTraceToString()}")
+            val diagnostic = failure.configurationDiagnostic()
+            if (diagnostic != null) {
+                val summary = "$message: $diagnostic"
+                runBlocking { logger("ServiceMain").error { summary } }
+                System.err.println(summary)
+            } else {
+                runBlocking { logger("ServiceMain").error(failure, "$message: ${failure.message}") }
+                System.err.println("$message: ${failure.stackTraceToString()}")
+            }
             exit(1)
         }
     }

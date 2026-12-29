@@ -79,6 +79,10 @@ For signing, [configure the wallet and its identity](https://docs.walt.id/commun
 
 See [NFC handover and delivery](../waltid-openid4vc-wallet-mobile/docs/proximity.md#nfc-handover-and-delivery) for CardSession eligibility and field loss during a reader tap.
 
+## Transaction history
+
+The open wallet records its own operations. Use [transaction history](https://docs.walt.id/community-stack/mobile-wallet/transaction-history) to review a decision offline or prepare a signed report. The app asks the holder before sharing the report or erasing an entry.
+
 ## Contributing
 
 [Build, test and qualify the SDK](../../../docs/mobile-wallet-development.md). The [native iOS demo](../../../waltid-applications/waltid-wallet-demo-ios/README.md) shows the Swift API in an app.

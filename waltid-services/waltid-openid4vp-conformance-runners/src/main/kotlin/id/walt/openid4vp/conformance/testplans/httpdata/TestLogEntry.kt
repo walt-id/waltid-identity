@@ -30,6 +30,9 @@ data class TestLogEntry(
      * field, so this stays a [JsonElement] and callers pick out the numeric HTTP status themselves.
      */
     val actual: JsonElement? = null,
+    /** Status checked by EnsureHttpStatusCodeIsAnyOf, including a credential endpoint response. */
+    @SerialName("http_status")
+    val httpStatus: JsonElement? = null,
     /**
      * HTTP status on a request/response log line (`response_status_code`).
      *

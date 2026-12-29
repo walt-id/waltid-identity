@@ -29,6 +29,9 @@ import id.walt.mdoc.objects.DeviceSigned
 import id.walt.mdoc.objects.deviceretrieval.DeviceResponse
 import id.walt.mdoc.objects.document.DeviceAuth
 import id.walt.mdoc.objects.elements.DeviceNameSpaces
+import id.walt.mdoc.objects.elements.DeviceSignedItem
+import id.walt.mdoc.objects.mso.KeyAuthorization
+import id.walt.mdoc.verification.MdocVerifier
 import id.walt.mdoc.objects.engagement.DeviceEngagement
 import id.walt.mdoc.objects.engagement.DeviceEngagementSecurity
 import id.walt.mdoc.proximity.MdocSessionHandover
@@ -53,11 +56,14 @@ import id.walt.verifier.openid.models.authorization.VerifierInfoItem
 import id.walt.verifier.openid.models.credentials.AttestationFormat
 import id.walt.verifier2.handlers.sessioncreation.registrationToken
 import id.walt.verifier2.data.ExternalReaderDeviceResponse
+import id.walt.verifier2.VerifierLogCapture
+import id.walt.verifier2.assertOmits
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.SessionEvent
 import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
 import id.walt.verifier2.events.Verifier2WebhookRecorder
+import io.klogging.Level
 import io.ktor.client.plugins.sse.SSE as ClientSSE
 import io.ktor.client.plugins.sse.sseSession
 import kotlinx.coroutines.cancel
@@ -111,6 +117,7 @@ import kotlin.io.path.deleteIfExists
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import io.ktor.client.statement.bodyAsText
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -259,20 +266,56 @@ class ExternalReaderVerificationTest {
         routes()
         val http = createClient { install(ClientContentNegotiation) { json() }; install(ClientSSE) }
         for (nfc in listOf(false, true)) {
-            val request = fixture(nfc).let { it.copy(core = it.core.copy(reattemptable = nfc)) }
-            val response = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(request) }
+            val familyName = "private-reader-family"
+            val request = fixture(nfc, familyName).let { it.copy(core = it.core.copy(reattemptable = nfc)) }
+            val (response, logs) = VerifierLogCapture.record {
+                http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(request) }
+            }
             assertEquals(HttpStatusCode.OK, response.status)
             val session = response.body<Verification2Session>()
             assertEquals(VerificationSessionStatus.SUCCESSFUL, session.status, session.failure.toString())
             assertTrue(assertNotNull(session.policyResults).overallSuccess)
-            assertEquals("Doe", session.presentedCredentials!!.values.single().single()
+            assertEquals(familyName, session.presentedCredentials!!.values.single().single()
                 .credentialData.getValue("org.iso.18013.5.1").jsonObject.getValue("family_name").jsonPrimitive.content)
+            logs.assertOmits(
+                familyName, familyName.encodeToByteArray().toHexString(), "family_name",
+                request.deviceResponse, request.deviceEngagement, request.eReaderKey, "MobileSecurityObject(", "SessionTranscript(",
+            )
+            assertTrue(logs.any {
+                it.level == Level.TRACE && it.logger.endsWith("MdocVerifier") &&
+                    "valid=true" in it.message && "issuerItems=1" in it.message
+            })
             assertEquals(Json.encodeToString(session), Json.encodeToString(http.get("/verification-session/${session.id}/info").body<Verification2Session>()))
             assertEquals(3.days, session.retentionDate!! - session.creationDate)
             val second = http.post(ENDPOINT) { contentType(ContentType.Application.Json); setBody(request) }.body<Verification2Session>()
             assertEquals(VerificationSessionStatus.SUCCESSFUL, second.status)
             assertNotEquals(session.id, second.id)
         }
+    }
+
+    @Test
+    fun `device key authorization checks each element without logging device claims`() = runBlocking {
+        val response = coseCompliantCbor.decodeFromByteArray<DeviceResponse>(Base64.decode(fixture().deviceResponse))
+        val document = response.documents!!.single()
+        val mso = document.issuerSigned.decodeMobileSecurityObject()
+        val item = DeviceSignedItem("private-element", "private-device-value")
+        val signed = DeviceSigned.fromDeviceSignedItems(
+            mapOf("private-namespace" to listOf(item)),
+            assertNotNull(document.deviceSigned?.deviceAuth?.deviceSignature),
+        )
+        val presented = document.copy(deviceSigned = signed)
+        fun permissions(key: String) = mso.copy(deviceKeyInfo = mso.deviceKeyInfo.copy(
+            keyAuthorizations = KeyAuthorization(dataElements = mapOf("private-namespace" to listOf(key))),
+        ))
+
+        val (_, logs) = VerifierLogCapture.record {
+            MdocVerifier.verifyDeviceKeyAuthorization(presented, permissions(item.key))
+            assertFailsWith<IllegalArgumentException> {
+                MdocVerifier.verifyDeviceKeyAuthorization(presented, permissions("different-element"))
+            }
+        }
+        logs.assertOmits("private-namespace", item.key, "private-device-value")
+        assertTrue(logs.any { it.level == Level.TRACE && it.logger.endsWith("MdocVerifier") && "items=1" in it.message })
     }
 
     @Test
@@ -324,10 +367,16 @@ class ExternalReaderVerificationTest {
         )
         Verifier2WebhookRecorder().start().use { webhook ->
             for (body in changed) {
-                val response = http.post(ENDPOINT) {
-                    contentType(ContentType.Application.Json)
-                    setBody(body.copy(core = body.core.copy(notifications = webhook.notifications())))
+                val (response, logs) = VerifierLogCapture.record {
+                    http.post(ENDPOINT) {
+                        contentType(ContentType.Application.Json)
+                        setBody(body.copy(core = body.core.copy(notifications = webhook.notifications())))
+                    }
                 }
+                logs.assertOmits("Doe", "family_name", body.deviceResponse, "Failure(", "MobileSecurityObject(")
+                assertTrue(logs.any {
+                    it.level == Level.TRACE && it.logger.endsWith("MdocVerifier") && "deviceAuth=false" in it.message
+                })
                 assertEquals(HttpStatusCode.OK, response.status)
                 val session = response.body<Verification2Session>()
                 assertEquals(VerificationSessionStatus.FAILED, session.status)

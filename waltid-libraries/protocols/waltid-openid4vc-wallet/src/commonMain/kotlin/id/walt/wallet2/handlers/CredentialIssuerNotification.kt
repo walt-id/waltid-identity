@@ -3,6 +3,7 @@ package id.walt.wallet2.handlers
 import id.walt.openid4vci.requests.notification.NotificationEvent
 import id.walt.openid4vci.requests.notification.DefaultNotificationRequest
 import id.walt.wallet2.data.WalletKeyStoreEntry
+import id.walt.wallet2.history.HistoryNotification
 import id.walt.openid4vci.tokens.access.AccessTokenAuthorizationScheme
 import id.waltid.openid4vci.wallet.notification.NotificationDeliveryResult
 import id.waltid.openid4vci.wallet.notification.NotificationRequestBuilder
@@ -32,7 +33,7 @@ internal suspend fun deliverCredentialNotification(
     target: IssuerNotificationTarget,
     event: NotificationEvent,
     eventDescription: String? = null,
-) {
+): HistoryNotification? =
     deliverCredentialNotification(
         httpClient = httpClient,
         notificationEndpoint = target.notificationEndpoint,
@@ -44,7 +45,6 @@ internal suspend fun deliverCredentialNotification(
         dpopProofFactory = target.dpopProofFactory,
         canSign = target.canSign,
     )
-}
 
 /**
  * Best-effort OpenID4VCI notification. Missing endpoint or notification id is a no-op.
@@ -61,26 +61,30 @@ internal suspend fun deliverCredentialNotification(
     eventDescription: String? = null,
     dpopProofFactory: DPoPProofFactory? = null,
     canSign: suspend () -> Boolean = { true },
-) {
-    val endpoint = notificationEndpoint ?: return
-    val id = notificationId ?: return
+): HistoryNotification? {
+    val endpoint = notificationEndpoint ?: return null
+    val id = notificationId ?: return null
     val accessTokenType = AccessTokenAuthorizationScheme.fromValue(tokenType) ?: run {
         notificationLog.warn { "Skipping issuer notification for unsupported token type, event=$event" }
-        return
+        return HistoryNotification.Unattempted
     }
     if (accessTokenType == AccessTokenAuthorizationScheme.DPOP && dpopProofFactory == null) {
         notificationLog.warn { "Skipping issuer notification because the DPoP access token has no proof, event=$event" }
-        return
+        return HistoryNotification.Unattempted
     }
 
     try {
         // Bound delivery on a wall-clock dispatcher. Coroutine `withTimeout` on a
         // virtual-time scheduler expires before an HTTP engine parked on another
         // dispatcher can complete.
+        var skipped = false
         val result = withContext(Dispatchers.Default) {
             withTimeoutOrNull(NOTIFICATION_DELIVERY_TIMEOUT) {
                 // Optional delivery must never open authentication UI after the holder's operation.
-                if (accessTokenType == AccessTokenAuthorizationScheme.DPOP && !canSign()) return@withTimeoutOrNull null
+                if (accessTokenType == AccessTokenAuthorizationScheme.DPOP && !canSign()) {
+                    skipped = true
+                    return@withTimeoutOrNull null
+                }
                 NotificationRequestBuilder(httpClient).send(
                     notificationEndpoint = endpoint,
                     accessToken = accessToken,
@@ -95,8 +99,8 @@ internal suspend fun deliverCredentialNotification(
             }
         }
         when (result) {
-            null -> Unit
-            is NotificationDeliveryResult.Success -> Unit
+            null -> if (skipped) return HistoryNotification.Unattempted
+            is NotificationDeliveryResult.Success -> return HistoryNotification.Delivered
             is NotificationDeliveryResult.Failure -> notificationLog.warn {
                 "Issuer notification was rejected: status=${result.statusCode}, error=${result.error?.error}, event=$event"
             }
@@ -112,6 +116,7 @@ internal suspend fun deliverCredentialNotification(
     } catch (error: Exception) {
         notificationLog.warn(error) { "Issuer notification delivery failed for event=$event" }
     }
+    return HistoryNotification.Unconfirmed
 }
 
 internal fun DpopRequestContext.toProofFactory(accessToken: String): DPoPProofFactory = { endpoint, nonce ->

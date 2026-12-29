@@ -147,13 +147,15 @@ object PresentationRequestValidator {
             }
         }
 
-        val transactionData = runCatching {
+        val transactionData = try {
             validateRequestTransactionData(
                 transactionData = request.transactionData,
                 typeRegistry = transactionDataTypeRegistry,
                 credentialQueriesById = query.credentials.associateBy { it.id },
             )
-        }.getOrElse { error ->
+        } catch (error: Exception) {
+            // Only malformed input is reportable. Keep cancellation and local registry failures local.
+            if (error !is IllegalArgumentException && error !is CharacterCodingException) throw error
             return invalid(
                 WalletPresentFunctionality2.OID4VPErrorCode.INVALID_TRANSACTION_DATA,
                 error.message ?: "Invalid transaction_data",

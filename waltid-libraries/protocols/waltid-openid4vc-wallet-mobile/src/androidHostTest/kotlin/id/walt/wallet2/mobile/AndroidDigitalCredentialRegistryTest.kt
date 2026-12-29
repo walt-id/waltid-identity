@@ -288,6 +288,7 @@ class AndroidDigitalCredentialRegistryTest {
             listOf(
                 OpenId4VpRegistry.PROTOCOL_OPENID4VP_1_0_SIGNED,
                 OpenId4VpRegistry.PROTOCOL_OPENID4VP_1_0_UNSIGNED,
+                OpenId4VpRegistry.PROTOCOL_OPENID4VP_1_0_MULTISIGNED,
             ),
             registry.advertisedOpenId4VpProtocols(),
         )
@@ -295,13 +296,9 @@ class AndroidDigitalCredentialRegistryTest {
             it.protocol == DigitalCredentialProtocols.OPENID4VP_MULTISIGNED
         }
         assertFalse(multisigned.supported)
-        assertTrue(multisigned.unsupportedReason?.contains("JWS JSON Serialization") == true)
-        assertTrue(
-            capabilities.capabilities.filter { it.supported }.none { capability ->
-                DigitalCredentialRequestProtection.MULTISIGNED in capability.requestProtection
-            },
-            "a multisigned request protection must never be advertised as supported",
-        )
+        assertEquals(signed.unsupportedReason, multisigned.unsupportedReason)
+        assertEquals(signed.responseProtection, multisigned.responseProtection)
+        assertEquals(listOf(DigitalCredentialRequestProtection.MULTISIGNED), multisigned.requestProtection)
     }
 
     @Test
@@ -691,7 +688,11 @@ class AndroidDigitalCredentialRegistryTest {
     @Test
     fun tracksEachAcknowledgedWriteThroughPartialFailureCancellationAndWithdrawal() = runTest {
         fun supported() = registry.capabilities.capabilities.filter { it.supported }.map { it.protocol }.toSet()
-        val openId = setOf(DigitalCredentialProtocols.OPENID4VP_UNSIGNED, DigitalCredentialProtocols.OPENID4VP_SIGNED)
+        val openId = setOf(
+            DigitalCredentialProtocols.OPENID4VP_UNSIGNED,
+            DigitalCredentialProtocols.OPENID4VP_SIGNED,
+            DigitalCredentialProtocols.OPENID4VP_MULTISIGNED,
+        )
         val issuance = DigitalCredentialProtocols.OPENID4VCI_V1
         val annex = DigitalCredentialProtocols.ISO_MDOC_ANNEX_C
         suspend fun replace(write: suspend (String) -> Unit) = registry.replace(

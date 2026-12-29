@@ -19,11 +19,13 @@ internal fun AuthorizationRequest.walletResponseMode(): OpenID4VPResponseMode? =
 internal fun AuthorizationRequest.requireWalletResponseMode(): OpenID4VPResponseMode =
     requireNotNull(walletResponseMode()) { "Authorization Request response mode cannot be determined" }
 
+/** The wallet cannot choose a safe HTTP callback when both destinations are present. */
+class ConflictingPresentationDestinationsException :
+    IllegalArgumentException("Authorization Request cannot contain both response_uri and redirect_uri")
+
 internal fun AuthorizationRequest.httpDestination(mode: OpenID4VPResponseMode? = walletResponseMode()): String? {
     if (mode in OpenID4VPResponseMode.DC_API_RESPONSES) return null
-    require(responseUri == null || redirectUri == null) {
-        "Authorization Request cannot contain both response_uri and redirect_uri"
-    }
+    if (responseUri != null && redirectUri != null) throw ConflictingPresentationDestinationsException()
     return if (mode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES) responseUri else redirectUri
 }
 

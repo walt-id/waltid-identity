@@ -56,7 +56,7 @@ class NbfCheckJwtVcJsonVPPolicy(
         presentationRequire(now + clockSkewSeconds.seconds >= nbf, W3CPresentationValidationError.PRESENTATION_NOT_YET_VALID) {
             "VP JWT is not yet valid: nbf=$nbfSeconds, now=${now.epochSeconds}, skew=${clockSkewSeconds}s"
         }
-        log.trace { "VP JWT nbf=$nbfSeconds is valid (now=${now.epochSeconds}, skew=${clockSkewSeconds}s)" }
+        log.trace { "VP JWT nbf check passed" }
         return success()
     }
 }
