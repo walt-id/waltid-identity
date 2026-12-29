@@ -261,12 +261,14 @@ extension XCUIElement {
     func tapAfterScrolling() {
         let control = self
         var previous = CGRect.null
-        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+        let settled = waitForWalletAccessibility(timeout: 8) {
             let frame = control.frame
             defer { previous = frame }
-            return control.isHittable && !frame.isEmpty && frame == previous
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 8), .completed)
+            return !frame.isEmpty && frame == previous && control.isHittable
+        }
+        guard settled else {
+            return XCTFail("History control did not settle at a hittable position after scrolling")
+        }
         control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 }
@@ -305,7 +307,8 @@ extension XCTestCase {
         XCTAssertLessThanOrEqual(clock.frame.maxX, settings.frame.minX + 1)
         attachScreenshot(app, name: "Empty wallet Home at accessibility text size")
         clock.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["history.filter"].firstMatch.waitForExistence(timeout: 10))
+        let filter = app.descendants(matching: .any)["history.filter"].firstMatch
+        XCTAssertTrue(waitForWalletAccessibility(timeout: 10) { filter.exists }, "History filter did not appear")
     }
 
     func firstIssuanceEvent(_ app: XCUIApplication, ui: WalletE2EUI) -> XCUIElement {

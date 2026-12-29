@@ -1,5 +1,19 @@
 import XCTest
 
+// Start immediately. The deadline limits new queries, not an accessibility snapshot
+// already in flight. XCTest can take several seconds to return a single snapshot.
+@MainActor
+func waitForWalletAccessibility(timeout: TimeInterval, _ condition: () -> Bool) -> Bool {
+    let deadline = ProcessInfo.processInfo.systemUptime + timeout
+    repeat {
+        if condition() { return true }
+        let remaining = deadline - ProcessInfo.processInfo.systemUptime
+        guard remaining > 0 else { return false }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: min(0.2, remaining)))
+    } while ProcessInfo.processInfo.systemUptime < deadline
+    return false
+}
+
 @MainActor
 func waitForPreparedWallet(_ app: XCUIApplication, timeout: TimeInterval) -> String? {
     // These controls are rendered after the initial credential read. A whole-app snapshot
