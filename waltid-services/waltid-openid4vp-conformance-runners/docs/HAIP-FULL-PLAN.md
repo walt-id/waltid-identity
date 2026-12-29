@@ -272,9 +272,16 @@ receives no reply. No request-supplied destination is used.
 
 For a missing nonce or invalid transaction data, the in-process Wallet2 SDK retains the
 authenticated HTTP preview and can reject it once on the verified destination.
-This exercises the SDK directly for those two HTTP modules. It does not test the
-stateless REST rejection endpoint. Other cases keep their original path.
+The live runner uses the SDK for those two modules. Other cases keep their original path.
 Unattended runs and ordinary CI need no prompt.
+
+`WalletHolderInteractionTest` covers the SDK and the Wallet API2 REST routes
+separately for SD-JWT VC and mdoc. The REST test serves a fixed signed request
+because `/reject` resolves the URL again. It passes the original `requestUrl` and
+the invalid preview’s `error.code` as `errorCode` after a simulated choice.
+Both paths check that preview sends nothing and that the verifier decrypts
+exactly one reply containing only the expected error and the original state.
+These local tests do not generate OIDF verdicts.
 
 ## Wallet driver and ordinary CI behavior
 
