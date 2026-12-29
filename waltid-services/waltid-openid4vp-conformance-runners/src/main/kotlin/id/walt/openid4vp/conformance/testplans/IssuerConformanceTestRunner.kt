@@ -6,12 +6,15 @@ import id.walt.openid4vp.conformance.testplans.http.IssuerInterface
 import id.walt.openid4vp.conformance.testplans.http.getConformanceState
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.plans.vci.issuer.*
+import id.walt.openid4vp.conformance.testplans.runner.IssuerBrowserAutomationConfig
 import id.walt.openid4vp.conformance.testplans.runner.IssuerTestPlanRunner
+import id.walt.openid4vp.conformance.testplans.runner.checkIssuerBrowserReadiness
 import id.walt.openid4vp.conformance.utils.JsonUtils.lenientJson
 import io.ktor.client.*
 import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.statement.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -131,6 +134,13 @@ class IssuerConformanceTestRunner(
             return emptyList()
         }
 
+        if (selectedVariants.any { it.grantType == "authorization_code" } &&
+            IssuerBrowserAutomationConfig.fromEnvironment().enabled
+        ) {
+            System.getenv("OPENID4VCI_CONFORMANCE_AUTH_DISCOVERY_URL")?.takeIf { it.isNotBlank() }
+                ?.let(::checkIssuerBrowserReadiness)
+        }
+
         val issuerBaseUrl = extractBaseUrl(credentialIssuerUrl)
         val issuerInterface = IssuerInterface(issuerBaseUrl)
         val results = mutableListOf<IssuerVariantRunResult>()
@@ -156,6 +166,7 @@ class IssuerConformanceTestRunner(
                     )
                     IssuerTestPlanRunner(plan.config, conformance, issuerInterface, issuanceMode).attempt(variant)
                 }.getOrElse {
+                    if (it is CancellationException) throw it
                     IssuerVariantRunResult(
                         variantId = variant.id,
                         variant = variant.toJsonObject(),

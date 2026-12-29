@@ -2,6 +2,10 @@ package id.walt.wallet2.handlers
 
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.verifier.openid.models.authorization.AuthorizationRequest
+import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
+import id.waltid.openid4vp.wallet.DcApiCredentialResponse
+import id.waltid.openid4vp.wallet.DcApiRequestProtocol
+import id.waltid.openid4vp.wallet.DcApiWallet
 import id.waltid.openid4vp.wallet.PresentationRequestError
 import id.waltid.openid4vp.wallet.ResolvedDcApiRequest
 import id.waltid.openid4vp.wallet.request.ResolvedAuthorizationRequest
@@ -133,6 +137,34 @@ data class PreviewDcApiPresentationRequest(
     /** Wallet IDs allowed by the picker. Null allows discovery across the stores. An empty set allows none. */
     val eligibleCredentialIds: Set<String>? = null,
 )
+
+/** An opt-in preview for adapters that can offer a platform error to the holder. Nothing is sent. */
+sealed interface PreviewDcApiPresentationOutcome {
+    /** A normal preview. The holder still needs to review and approve disclosure. */
+    class Ready internal constructor(val preview: PreviewDcApiPresentationResult) : PreviewDcApiPresentationOutcome
+
+    /**
+     * Unrestricted discovery could not satisfy a required credential combination. Keep this local.
+     * The wallet has no holder decision to report and no platform response to send.
+     */
+    data object HolderInteractionRequired : PreviewDcApiPresentationOutcome
+
+    /**
+     * A request-only error detected before accessing keys or credentials. Let the holder decide
+     * whether to reply through the same platform interaction (OpenID4VP 1.0 §15.9.2). Never send
+     * local diagnostics or turn authentication, selection or storage failures into responses.
+     */
+    class RequestError internal constructor(
+        request: PreviewDcApiPresentationRequest,
+        val responseMode: OpenID4VPResponseMode,
+        internal val error: PresentationRequestError,
+    ) : PreviewDcApiPresentationOutcome {
+        val origin: String = DcApiWallet.canonicalizePlatformOrigin(request.origin)
+        val response: DcApiCredentialResponse = DcApiWallet.buildErrorResponse(
+            DcApiRequestProtocol.fromValue(request.protocol), error.code,
+        )
+    }
+}
 
 /**
  * Retained system request and choices. Return a successful response through the platform.
