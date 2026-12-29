@@ -43,7 +43,9 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         try await finishDeferredIssuance(ui, environment: environment, base: base)
 
         let request = try await response(base, "history/presentation")
-        ui.openWalletLink(try XCTUnwrap(request["request"] as? String))
+        // Hand the signed request to the running wallet. Typing the entire URL through
+        // the simulator keyboard can stall the scanner before history is exercised.
+        ui.openDeepLink(try XCTUnwrap(request["request"] as? String))
         let share = element("wallet.presentationSubmitButton")
         XCTAssertTrue(share.waitForExistence(timeout: 45))
         try withholdBirthDateAndShare(share)
