@@ -2,9 +2,11 @@ package id.walt.wallet2.handlers
 
 import id.walt.credentials.formats.W3C11
 import id.walt.credentials.signatures.JwtCredentialSignature
+import id.walt.dcql.models.ClaimsQuery
 import id.walt.dcql.models.CredentialFormat
 import id.walt.dcql.models.CredentialQuery
 import id.walt.dcql.models.DcqlQuery
+import id.walt.dcql.models.meta.JwtVcJsonMeta
 import id.walt.dcql.models.meta.NoMeta
 import id.walt.dcql.models.meta.SdJwtVcMeta
 import id.walt.sdjwt.metadata.type.MetadataIntegrity
@@ -20,11 +22,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WalletPresentationHandlerEligibleSelectionTest {
@@ -121,7 +125,70 @@ class WalletPresentationHandlerEligibleSelectionTest {
                 query = query, useWalletCredentialIds = true,
             )
             assertEquals(listOf("healthy"), matches.getValue("payment").map { it.credential.id })
+            val discovery = selectFromSnapshot(
+                Wallet(id = "mixed-metadata", credentialStores = listOf(store)), query, malformed, useWalletCredentialIds = true,
+            )
+            assertFalse(discovery.completeDiscovery(query, malformed))
         } finally { fixture.close() }
+    }
+
+    @Test
+    fun unavailableTypeMetadataLeavesOnlyTheUnmatchedParentUndecided() = runTest { withContext(Dispatchers.Default) {
+        val fixture = PaymentConsentFixture.create()
+        var attempted = false
+        fixture.onMetadataRequest = {
+            attempted = true
+            error("Metadata service unavailable")
+        }
+        try {
+            val card = StoredCredential("card", fixture.credential())
+            val wallet = Wallet("discovery", credentialStores = listOf(InMemoryCredentialStore()))
+            val exact = CredentialQuery("exact", CredentialFormat.DC_SD_JWT,
+                meta = SdJwtVcMeta(vctValues = listOf("https://issuer.example/vct")))
+            val parent = exact.copy(id = "parent", meta = SdJwtVcMeta(vctValues = listOf("https://types.example/parent")))
+            val stored = listOf(card)
+            suspend fun discover(query: DcqlQuery) = selectFromSnapshot(
+                wallet, query, stored, useWalletCredentialIds = true,
+                metadataHttpClient = fixture.client,
+            )
+            val exactQuery = DcqlQuery(listOf(exact))
+            assertTrue(discover(exactQuery).completeDiscovery(exactQuery, stored))
+            assertFalse(attempted)
+            val both = DcqlQuery(listOf(exact, parent))
+            val result = discover(both)
+            assertTrue(attempted)
+            assertEquals(setOf("exact"), result.matches.keys)
+            assertFalse(result.completeDiscovery(both, stored))
+        } finally { fixture.close() }
+    } }
+
+    @Test
+    fun unavailableW3cContextKeepsACompactTypeMatchButCannotExcludeAnExpandedType() = runTest {
+        val stored = storedCredential("degree")
+        val card = stored.copy(credential = (stored.credential as W3C11).copy(credentialData = buildJsonObject {
+            put("@context", "https://issuer.example/degree-context")
+            put("type", "Degree")
+        }))
+        val compact = CredentialQuery("degree", CredentialFormat.JWT_VC_JSON, meta = JwtVcJsonMeta(listOf(listOf("Degree"))))
+        val expanded = compact.copy(id = "expanded", meta = JwtVcJsonMeta(listOf(listOf("https://example.org/Degree"))))
+        val query = DcqlQuery(listOf(compact, expanded))
+        val wallet = Wallet("discovery", credentialStores = listOf(InMemoryCredentialStore()))
+        val discovery = selectFromSnapshot(wallet, query, listOf(card), useWalletCredentialIds = true)
+        assertEquals(setOf("degree"), discovery.matches.keys)
+        assertFalse(discovery.completeDiscovery(query, listOf(card)))
+    }
+
+    @Test
+    fun rewritingConflictingClaimFiltersLeavesDiscoveryIncomplete() = runTest {
+        val first = ClaimsQuery(pathStrings = listOf("credentialSubject", "given_name"), values = listOf(JsonPrimitive("Ada")))
+        val conflicting = first.copy(values = listOf(JsonPrimitive("Grace")))
+        val pid = CredentialQuery("pid", CredentialFormat.JWT_VC_JSON, meta = NoMeta, claims = listOf(first, conflicting))
+        val query = DcqlQuery(listOf(pid))
+        val wallet = Wallet("discovery", credentialStores = listOf(InMemoryCredentialStore()))
+        val stored = listOf(storedCredential("card"))
+        val selection = selectFromSnapshot(wallet, query, stored, useWalletCredentialIds = true)
+        assertEquals(listOf(first), selection.matches.getValue("pid").single().originalQuery.claims)
+        assertFalse(selection.completeDiscovery(query, stored))
     }
 
     @Test
