@@ -53,8 +53,8 @@ class IssuerConformanceReportsTest(unittest.TestCase):
             _, errors = self.make_shard(proof)
             self.assertEqual(errors, [])
 
-    def make_deferred(self, proof, mutate=None, outcome="success"):
-        destination, _ = self.make_shard(proof)
+    def make_deferred(self, proof, mutate=None, outcome="success", *, mutate_immediate=None):
+        destination, _ = self.make_shard(proof, mutate=mutate_immediate)
         raw, matrix = [], []
         for index, values in enumerate(sorted(reports.expected_deferred_variants(proof))):
             variant = dict(zip(reports.DEFERRED_VARIANT_KEYS, values))
@@ -126,7 +126,8 @@ class IssuerConformanceReportsTest(unittest.TestCase):
         self.assertEqual(len(results), 40)
         self.assertEqual(set(results[0]), {"variantId", "status", "planId", "proofType", "batchCoverage", "modules"})
         self.assertEqual(set(results[0]["modules"][0]),
-                         {"testModule", "testId", "status", "result", "accepted", "failureSummary"})
+                         {"testModule", "testId", "status", "result", "accepted", "failureSummary", "retrySummary",
+                          "firstTestId", "firstStatus", "firstResult"})
         for proof in reports.PROOFS:
             self.assertEqual(reports.read_json(self.output / proof / "results.json", []),
                              [row for row in results if row["proofType"] == proof])
@@ -238,6 +239,53 @@ class IssuerConformanceReportsTest(unittest.TestCase):
             for module in (reports.DEFERRED_HAPPY, reports.DEFERRED_BATCH):
                 self.assertIn(f"variant-0-deferred-proof-{proof}/{module} | passed | PASSED | [log]", text)
         self.assertNotIn("PRIVATE", text)
+
+    @unittest.skipUnless(shutil.which("jq"), "issuer summary rendering requires jq")
+    def test_retry_evidence_survives_recovery_without_exposing_raw_attempts(self):
+        original = dict(firstTestId="first test/0", firstStatus="INTERRUPTED", firstResult="FAILED")
+
+        def retry(rows, matrix):
+            rows[0]["modules"][0].update(**original, retrySummary="GET authorization -> HTTP 502",
+                                           error="PRIVATE", firstError="PRIVATE")
+
+        self.make_deferred("jwt", retry)
+        self.make_deferred("attestation", mutate_immediate=retry)
+        self.assertEqual([], reports.merge(self.shards, self.output, require_deferred=True))
+        for report in ("results.json", "deferred/results.json"):
+            rows = reports.read_json(self.output / report, [])
+            module, = [m for row in rows for m in row["modules"] if m.get("retrySummary")]
+            self.assertEqual(original, {key: module[key] for key in original})
+            self.assertNotIn("PRIVATE", json.dumps(rows))
+
+        summary = self.render_summary()
+        for mode in ("Immediate", "Deferred"):
+            section = summary.split(f"## {mode} issuance diagnostics", 1)[1].split("## ", 1)[0]
+            self.assertEqual(1, section.count("first INTERRUPTED/FAILED"))
+            self.assertIn("log=first%20test%2F0", section)
+            self.assertIn("GET authorization -&gt; HTTP 502", section)
+            self.assertIn("final FINISHED/PASSED", section)
+        self.assertNotIn("PRIVATE", summary)
+
+    @unittest.skipUnless(shutil.which("jq"), "issuer summary rendering requires jq")
+    def test_failed_immediate_replacement_keeps_its_verdict_and_both_logs(self):
+        def fail(rows, matrix):
+            rows[0]["status"] = "FAILED"
+            rows[0]["modules"][0].update(
+                firstTestId="initial", firstStatus="INTERRUPTED", retrySummary="HTTP 502",
+                testId="replacement", accepted=False, result="FAILED",
+            )
+
+        self.make_deferred("jwt", mutate_immediate=fail)
+        self.make_deferred("attestation")
+        self.assertTrue(reports.merge(self.shards, self.output, require_deferred=True))
+        summary = self.render_summary()
+        self.assertNotIn("## Deferred issuance diagnostics", summary)
+        immediate = summary.split("## Immediate issuance diagnostics", 1)[1]
+        self.assertIn("first INTERRUPTED", immediate)
+        self.assertIn("log=initial", immediate)
+        self.assertIn("HTTP 502", immediate)
+        self.assertIn("final FINISHED/FAILED", immediate)
+        self.assertIn("log=replacement", immediate)
 
     @unittest.skipUnless(shutil.which("jq"), "issuer summary rendering requires jq")
     def test_deferred_summary_keeps_failure_link_and_escapes_failure_text(self):

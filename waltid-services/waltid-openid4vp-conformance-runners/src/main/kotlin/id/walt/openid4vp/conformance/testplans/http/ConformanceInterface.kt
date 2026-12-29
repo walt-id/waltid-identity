@@ -269,10 +269,16 @@ class ConformanceInterface(
      * Best effort - a test that already finished is simply not running any more (404).
      */
     suspend fun cancelTest(testId: String) {
+        cancelRunningTest(testId)
+    }
+
+    /** A disappearing test may have finished. Only an acknowledged cancellation allows replacing it. */
+    internal suspend fun cancelRunningTest(testId: String): Boolean {
         val response = conformanceHttp.delete("/api/runner/$testId")
         if (!response.status.isSuccess() && response.status != HttpStatusCode.NotFound) {
             println("Could not cancel test $testId: HTTP ${response.status.value}")
         }
+        return response.status.isSuccess()
     }
 
     /**

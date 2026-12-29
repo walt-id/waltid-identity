@@ -315,6 +315,11 @@ data class IssuerVariantModuleRunResult(
     /** Safe for CI artifacts; excludes raw exception messages and request/response data. */
     val failureSummary: String? = null,
     val deferredEvidence: IssuerDeferredEvidence? = null,
+    /** Sanitized first-attempt evidence, independent of the replacement module's verdict. */
+    val retrySummary: String? = null,
+    val firstTestId: String? = null,
+    val firstStatus: String? = null,
+    val firstResult: String? = null,
 )
 
 @Serializable
