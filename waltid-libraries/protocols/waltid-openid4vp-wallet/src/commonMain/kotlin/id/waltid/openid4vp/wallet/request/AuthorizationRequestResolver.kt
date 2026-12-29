@@ -27,6 +27,8 @@ import id.walt.verifier.openid.models.authorization.RequestUriHttpMethod
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseMode
 import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import id.walt.webdatafetching.WebDataFetcher
+import id.waltid.openid4vp.wallet.DcApiRequestObjectTypeException
+import id.waltid.openid4vp.wallet.DcApiRequestProtocol
 import id.waltid.openid4vp.wallet.WalletPresentationFormatRegistry
 import io.github.oshai.kotlinlogging.KotlinLogging
 import id.waltid.openid4vp.wallet.walletResponseMode
@@ -36,6 +38,7 @@ import io.ktor.http.*
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -50,6 +53,11 @@ object AuthorizationRequestResolver {
     private val log = KotlinLogging.logger { }
     private const val REQUEST_OBJECT_TYPE = "oauth-authz-req+jwt"
     const val DEFAULT_REQUEST_OBJECT_AUDIENCE = "https://self-issued.me/v2"
+
+    // The JOSE layer models Ed448. The wallet's platform crypto providers do not support it.
+    private val requestObjectSigningAlgorithmsSupported = JwsAlgorithm.entries
+        .filterNot { it == JwsAlgorithm.ED448 }
+        .map { it.identifier }
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -143,11 +151,6 @@ object AuthorizationRequestResolver {
             // OpenID Federation parsing exists, but trust chain resolution is not implemented yet.
             ClientIdPrefix.OPENID_FEDERATION,
         )
-
-        // Ed448 is modelled by the JOSE layer but is not supported by the wallet's platform crypto providers.
-        private val requestObjectSigningAlgorithmsSupported = JwsAlgorithm.entries
-            .filterNot { it == JwsAlgorithm.ED448 }
-            .map { it.identifier }
 
         fun build(
             vpFormatsSupported: JsonObject,
@@ -663,6 +666,101 @@ object AuthorizationRequestResolver {
         return decodeSignedRequestObject(requestObject, authReqJws.payload, authentication)
     }
 
+    private fun JsonObject.string(name: String): String =
+        requireNotNull((this[name] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content) {
+            "Missing or invalid JWS $name"
+        }
+
+    // RFC 7515 §7.2.1 allows unknown members at both levels. Reject misplaced request parameters.
+    private fun JsonObject.multisignedSignatures(): JsonArray {
+        require(keys.none { it in requestParameters || it in flattenedJwsMembers }) {
+            "Misplaced parameter in multisigned JWS envelope"
+        }
+        val signatures = this["signatures"] as? JsonArray
+        require(!signatures.isNullOrEmpty()) { "Expected at least one JWS signature" }
+        return signatures
+    }
+
+    private fun JsonElement.compactSignature(payload: String): String {
+        require(this is JsonObject) { "Expected a JWS signature object" }
+        require("header" !in this && keys.none { it in requestParameters }) {
+            "Unprotected JWS headers and unsigned request parameters are not supported"
+        }
+        // Preserve the original protected header and payload bytes for verification.
+        return "${string("protected")}.$payload.${string("signature")}"
+    }
+
+    private fun requestPayloadObject(bytes: ByteArray, multisigned: Boolean): JsonObject {
+        val payload = try {
+            Json.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)) as? JsonObject
+                ?: throw IllegalArgumentException("Expected a JWS payload object")
+        } catch (e: CharacterCodingException) {
+            throw IllegalArgumentException("Invalid UTF-8 in the JWS payload", e)
+        }
+        require(payload.keys.none { it == "request" || it == "request_uri" || (multisigned && it in signerParameters) }) {
+            if (multisigned) "Invalid multisigned request payload" else "Invalid signed request payload"
+        }
+        return payload
+    }
+
+    private fun supportedSignatureShape(compact: String, algorithm: JwsAlgorithm): Boolean {
+        if (algorithm.identifier !in requestObjectSigningAlgorithmsSupported) return false
+        // CompactJws checks ECDSA lengths. Ed448 is unsupported and RSA requires at least 2048 bits.
+        return when (algorithm) {
+            JwsAlgorithm.EDDSA, JwsAlgorithm.ED25519 -> compact.substringAfterLast('.').decodeFromBase64Url().size == 64
+            JwsAlgorithm.RS256, JwsAlgorithm.RS384, JwsAlgorithm.RS512,
+            JwsAlgorithm.PS256, JwsAlgorithm.PS384, JwsAlgorithm.PS512 ->
+                compact.substringAfterLast('.').decodeFromBase64Url().size >= 256
+            else -> true
+        }
+    }
+
+    /**
+     * Inspect only the JWS structure before processing claims. Leave malformed envelopes, mixed
+     * failures and any candidate with a valid type to normal resolution.
+     */
+    internal fun dcApiRequestTypeError(
+        data: JsonObject,
+        protocol: DcApiRequestProtocol,
+        origin: String,
+    ): DcApiRequestObjectTypeException? {
+        if ("header" in data || protocol == DcApiRequestProtocol.OPENID4VP_V1_UNSIGNED) return null
+        val request = data["request"]
+        var missing: Boolean? = null
+        try {
+            val multisigned = protocol == DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED
+            val candidates = if (multisigned) {
+                if (request !is JsonObject) return null
+                val payload = request.string("payload")
+                request.multisignedSignatures().asSequence().map { it.compactSignature(payload) }
+            } else {
+                if (request !is JsonPrimitive || !request.isString) return null
+                sequenceOf(request.content)
+            }
+            for (compact in candidates) {
+                val jws = CompactJws.decodeUnverified(compact)
+                val header = jws.protectedHeader
+                val typ = header["typ"]
+                if (typ != null && (typ !is JsonPrimitive || !typ.isString || typ.content == REQUEST_OBJECT_TYPE)) return null
+                if (missing != null && missing != (typ == null)) return null
+                if (!supportedSignatureShape(compact, jws.algorithm)) return null
+                // All signatures share one payload. Check its structure without evaluating any claims.
+                if (missing == null) requestPayloadObject(jws.payload, multisigned)
+                if ("kid" in header) header.string("kid")
+                if (multisigned) {
+                    header.string("client_id")
+                    if (header.keys.any { it in sharedParameters }) return null
+                }
+                missing = typ == null
+            }
+        } catch (_: IllegalArgumentException) {
+            return null
+        } catch (_: CharacterCodingException) {
+            return null
+        }
+        return missing?.let { DcApiRequestObjectTypeException(it, protocol, origin) }
+    }
+
     /**
      * OpenID4VP A.3.2.2. Each signature independently authenticates the same encoded payload.
      * Only the selected protected header contributes a client identity and verifier information.
@@ -671,29 +769,9 @@ object AuthorizationRequestResolver {
         request: JsonObject,
         trustConfiguration: ClientIdTrustConfiguration,
     ): ResolvedAuthorizationRequest.AuthenticatedRequestObject {
-        fun JsonObject.string(name: String): String =
-            requireNotNull((this[name] as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content) {
-                "Missing or invalid JWS $name"
-            }
-
         val encodedPayload = request.string("payload")
-        val signatures = request["signatures"] as? JsonArray
-        // A.3.2.2 uses the general JWS serialization. Neither the envelope nor a
-        // signature entry may carry unsigned copies of recognized request parameters.
-        require(request.keys.none { it in requestParameters || it in flattenedJwsMembers }) {
-            "Misplaced parameter in multisigned JWS envelope"
-        }
-        require(!signatures.isNullOrEmpty()) { "Expected at least one JWS signature" }
-        val payload = try {
-            Json.parseToJsonElement(
-                encodedPayload.decodeFromBase64Url().decodeToString(throwOnInvalidSequence = true),
-            ) as? JsonObject ?: throw IllegalArgumentException("Expected a JWS payload object")
-        } catch (e: CharacterCodingException) {
-            throw IllegalArgumentException("Invalid UTF-8 in the JWS payload", e)
-        }
-        require(payload.keys.none { it in signerParameters || it == "request" || it == "request_uri" }) {
-            "Invalid multisigned request payload"
-        }
+        val signatures = request.multisignedSignatures()
+        val payload = requestPayloadObject(encodedPayload.decodeFromBase64Url(), multisigned = true)
         validateCommonRequestObjectClaims(payload, DEFAULT_REQUEST_OBJECT_AUDIENCE)
 
         var failure: IllegalArgumentException? = null
@@ -701,12 +779,7 @@ object AuthorizationRequestResolver {
             val compact: String
             val claims: JsonObject
             val authentication = try {
-                require(entry is JsonObject) { "Expected a JWS signature object" }
-                require("header" !in entry && entry.keys.none { it in requestParameters }) {
-                    "Unprotected JWS headers and unsigned request parameters are not supported"
-                }
-                // Do not reserialize anything before verification, including the protected header.
-                compact = "${entry.string("protected")}.$encodedPayload.${entry.string("signature")}"
+                compact = entry.compactSignature(encodedPayload)
                 val header = try {
                     CompactJws.decodeUnverified(compact).protectedHeader
                 } catch (e: CharacterCodingException) {
@@ -723,8 +796,10 @@ object AuthorizationRequestResolver {
                 authenticateSignedRequestObject(compact, header, claims, trustConfiguration)
             } catch (e: IllegalArgumentException) {
                 // A failed signature cannot prevent an independently trusted signer from succeeding.
-                if ((failure as? SignedAuthorizationRequestValidationException)?.clientIdError !=
-                    ClientIdError.X509TrustSourceUnavailable
+                // A later malformed header must not hide an authentication or trust failure.
+                if (failure !is SignedAuthorizationRequestValidationException ||
+                    (e is SignedAuthorizationRequestValidationException &&
+                        failure.clientIdError != ClientIdError.X509TrustSourceUnavailable)
                 ) failure = e
                 continue
             }
