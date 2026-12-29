@@ -38,6 +38,7 @@ import io.ktor.http.*
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -670,8 +671,24 @@ object AuthorizationRequestResolver {
             "Missing or invalid JWS $name"
         }
 
-    // Preserve the original protected header and payload bytes for verification.
-    private fun JsonObject.compactSignature(payload: String): String = "${string("protected")}.$payload.${string("signature")}"
+    // RFC 7515 §7.2.1 allows unknown members at both levels. Reject misplaced request parameters.
+    private fun JsonObject.multisignedSignatures(): JsonArray {
+        require(keys.none { it in requestParameters || it in flattenedJwsMembers }) {
+            "Misplaced parameter in multisigned JWS envelope"
+        }
+        val signatures = this["signatures"] as? JsonArray
+        require(!signatures.isNullOrEmpty()) { "Expected at least one JWS signature" }
+        return signatures
+    }
+
+    private fun JsonElement.compactSignature(payload: String): String {
+        require(this is JsonObject) { "Expected a JWS signature object" }
+        require("header" !in this && keys.none { it in requestParameters }) {
+            "Unprotected JWS headers and unsigned request parameters are not supported"
+        }
+        // Preserve the original protected header and payload bytes for verification.
+        return "${string("protected")}.$payload.${string("signature")}"
+    }
 
     private fun requestPayloadObject(bytes: ByteArray, multisigned: Boolean): JsonObject {
         val payload = try {
@@ -713,13 +730,9 @@ object AuthorizationRequestResolver {
         try {
             val multisigned = protocol == DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED
             val candidates = if (multisigned) {
-                if (request !is JsonObject || request.keys != setOf("payload", "signatures")) return null
+                if (request !is JsonObject) return null
                 val payload = request.string("payload")
-                val signatures = request["signatures"] as? JsonArray ?: return null
-                signatures.asSequence().map { entry ->
-                    require(entry is JsonObject && entry.keys == setOf("protected", "signature"))
-                    entry.compactSignature(payload)
-                }
+                request.multisignedSignatures().asSequence().map { it.compactSignature(payload) }
             } else {
                 if (request !is JsonPrimitive || !request.isString) return null
                 sequenceOf(request.content)
@@ -757,13 +770,7 @@ object AuthorizationRequestResolver {
         trustConfiguration: ClientIdTrustConfiguration,
     ): ResolvedAuthorizationRequest.AuthenticatedRequestObject {
         val encodedPayload = request.string("payload")
-        val signatures = request["signatures"] as? JsonArray
-        // A.3.2.2 uses the general JWS serialization. Neither the envelope nor a
-        // signature entry may carry unsigned copies of recognized request parameters.
-        require(request.keys.none { it in requestParameters || it in flattenedJwsMembers }) {
-            "Misplaced parameter in multisigned JWS envelope"
-        }
-        require(!signatures.isNullOrEmpty()) { "Expected at least one JWS signature" }
+        val signatures = request.multisignedSignatures()
         val payload = requestPayloadObject(encodedPayload.decodeFromBase64Url(), multisigned = true)
         validateCommonRequestObjectClaims(payload, DEFAULT_REQUEST_OBJECT_AUDIENCE)
 
@@ -772,10 +779,6 @@ object AuthorizationRequestResolver {
             val compact: String
             val claims: JsonObject
             val authentication = try {
-                require(entry is JsonObject) { "Expected a JWS signature object" }
-                require("header" !in entry && entry.keys.none { it in requestParameters }) {
-                    "Unprotected JWS headers and unsigned request parameters are not supported"
-                }
                 compact = entry.compactSignature(encodedPayload)
                 val header = try {
                     CompactJws.decodeUnverified(compact).protectedHeader

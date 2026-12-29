@@ -119,9 +119,16 @@ class DcApiWalletTest {
             val header = buildJsonObject { typ?.let { put("typ", it) } }
             val compact = key.signJws(payload.encodeToByteArray(), header)
             val signatures = listOf("first", "second").map { multiSignature(key, it, payload, typ) }
+            val multisigned = DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED
+            val request = multisignedData(payload, signatures)
+            val extension = "extension" to JsonPrimitive(true)
+            val extendedEnvelope = JsonObject(request.getValue("request").jsonObject + extension)
+            val extendedSignature = JsonObject(signatures.last() + extension)
             for ((protocol, data) in listOf(
                 DcApiRequestProtocol.OPENID4VP_V1_SIGNED to buildJsonObject { put("request", compact) },
-                DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED to multisignedData(payload, signatures),
+                multisigned to request,
+                multisigned to buildJsonObject { put("request", extendedEnvelope) },
+                multisigned to multisignedData(payload, listOf(signatures.first(), extendedSignature)),
             )) {
                 val error = assertFailsWith<DcApiRequestObjectTypeException> {
                     DcApiWallet.resolveRequest(protocol.value, data, "https://VERIFIER.example:443")
