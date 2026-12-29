@@ -144,7 +144,7 @@ class VpWalletConformanceTests {
     @EnabledIf("isDcApiCheckEnabled")
     fun runDcApiConformanceTests() = runWalletPlans(dcApi = true)
 
-    private fun runWalletPlans(dcApi: Boolean) {
+    internal fun runWalletPlans(dcApi: Boolean, simulation: SimulatedHolder? = null) {
         val httpWallet = VpWalletHttpObserver()
         E2ETest(WALLET_HOST, WALLET_PORT, failEarly = true, loglevelOption = "error").testBlock(
             // 22 matrix points, and any module the suite cannot complete costs a 60 s poll budget
@@ -189,7 +189,7 @@ class VpWalletConformanceTests {
             try {
                 adapter.start(adapterHttp)
                 val results = mutableListOf<TestPlanResult>()
-                val prompt = HolderPrompt.fromEnvironment()
+                val prompt = simulation ?: HolderPrompt.fromEnvironment()
                 val fixture = if (dcApi || prompt != null) {
                     requireNotNull(OSSWallet2Service.resolver.resolveWallet(walletId))
                 } else null
@@ -219,8 +219,11 @@ class VpWalletConformanceTests {
                     println("Running wallet plan: ${plan.name}")
                     println("=".repeat(80))
                     val planResults = runCatching {
-                        WalletTestPlanRunner(plan, adapterHttp, conformanceHost, conformancePort,
-                            dcApiPresent = dcApiDriver?.let { it::present }, httpWallet = httpWallet, holder = holder).test()
+                        val runner = WalletTestPlanRunner(plan, adapterHttp, conformanceHost, conformancePort,
+                            dcApiPresent = dcApiDriver?.let { it::present }, httpWallet = httpWallet, holder = holder)
+                        if (simulation == null) runner.test() else {
+                            runner.runModules(simulation.modules(plan.axisValues.getValue("response_mode")))
+                        }
                     }.getOrElse { error ->
                         if (error is CancellationException) throw error
                         println("Plan ${plan.name} failed: ${error.safeConformanceFailure()}")
@@ -228,6 +231,7 @@ class VpWalletConformanceTests {
                     }
                     results += planResults
                 }
+                simulation?.checkResults(results, dcApi)
                 ConformanceReportWriter.failIfNeededFromTestPlanResults(
                     role = ConformanceReportWriter.Role.VP_WALLET,
                     results = results,

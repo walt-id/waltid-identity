@@ -390,6 +390,34 @@ abstract class FullPlanRun : BuildService<BuildServiceParameters.None> {
     var manifestArgs: List<String> = emptyList()
 }
 
+// The simulated holder is only available to this task. Never mix its partial reports
+// with full-plan evidence, or target the hosted suite used by the ordinary CI job.
+val simulatedHolderTest = "id.walt.openid4vp.conformance.VpWalletSimulatedHolderTest"
+tasks.test { filter { excludeTestsMatching(simulatedHolderTest) } }
+tasks.register<Test>("haipVpWalletSimulatedHolderTest") {
+    group = "verification"
+    description = "Run 24 HAIP wallet refusals with a simulated holder against the local suite."
+    testClassesDirs = tasks.test.get().testClassesDirs
+    classpath = tasks.test.get().classpath
+    useJUnitPlatform()
+    filter { includeTestsMatching(simulatedHolderTest) }
+    environment("CONFORMANCE_EXECUTION_MODE", "full-plan")
+    environment("CONFORMANCE_REQUIRED", "true")
+    environment("CONFORMANCE_HOST", "localhost")
+    environment("CONFORMANCE_PORT", "8443")
+    environment("CONFORMANCE_ADAPTER_HOST", "127.0.0.1")
+    outputs.upToDateWhen { false }
+    outputs.doNotCacheIf("Live wallet simulation") { true }
+    val reportBase = layout.buildDirectory.dir("reports/simulated-holder")
+    doFirst {
+        check(!skipLiveConformance) { "The simulated holder needs a live local suite" }
+        val base = Files.createDirectories(reportBase.get().asFile.toPath())
+        val directory = Files.createTempDirectory(base, "run-")
+        systemProperty("conformance.fullPlan.reportRoot", directory.toString())
+        logger.lifecycle("Simulated holder regression results: $directory")
+    }
+}
+
 fun registerHaipFullPlanTask(taskName: String, testFilter: String, role: String) {
     val isolated = role in setOf("verifier", "VP wallet", "VCI wallet")
     val run = gradle.sharedServices.registerIfAbsent("fullPlanRun-$taskName", FullPlanRun::class) {}

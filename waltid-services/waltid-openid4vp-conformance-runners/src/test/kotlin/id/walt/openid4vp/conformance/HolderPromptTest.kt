@@ -22,6 +22,20 @@ class HolderPromptTest {
     )
 
     @Test
+    fun simulatedHolderRequiresAnIsolatedLocalRunWithoutHumanPrompts() {
+        val env = (local - "CONFORMANCE_HOLDER_SOCKET") + ("CONFORMANCE_PORT" to "8443")
+        SimulatedHolder.requireLocal(env)
+        for (invalid in listOf(
+            "CONFORMANCE_EXECUTION_MODE" to "ci",
+            "CONFORMANCE_HOST" to "suite.example",
+            "CONFORMANCE_PORT" to "443",
+            "CONFORMANCE_ADAPTER_HOST" to "adapter.example",
+            "CONFORMANCE_VP_WALLET_ADAPTER_URL" to "https://adapter.example",
+            "CONFORMANCE_HOLDER_SOCKET" to "/tmp/example/holder.sock",
+        )) assertFailsWith<IllegalArgumentException> { SimulatedHolder.requireLocal(env + invalid) }
+    }
+
+    @Test
     fun promptRequiresExplicitLocalFullPlan() {
         assertNull(HolderPrompt.configured(local - "CONFORMANCE_HOLDER_SOCKET"))
         assertNull(HolderPrompt.configured(local - "CONFORMANCE_EXECUTION_MODE"))

@@ -39,6 +39,37 @@ The filter matches comma-separated substrings of the wallet variant IDs.
 Inspect `summary.md` and `results.json` under the module's
 `build/reports/openid-conformance/vp-wallet/` directory.
 
+## Unattended HAIP holder regression
+
+Run this task locally or on a CI worker with the [pinned 5.3.4 suite](HAIP-FULL-PLAN.md)
+at `https://localhost:8443`. The suite must be able to reach the wallet adapter
+at `127.0.0.1:7006`. Leave `CONFORMANCE_HOLDER_SOCKET` and
+`CONFORMANCE_VP_WALLET_ADAPTER_URL` unset.
+
+```sh
+./gradlew :waltid-services:waltid-openid4vp-conformance-runners:haipVpWalletSimulatedHolderTest \
+  --no-configuration-cache -PskipLiveConformance=false
+```
+
+The test holder chooses **Notify** once for each matching, waiting suite test.
+Wallet2 validates the request and produces the error. HTTP uses the SDK's retained
+preview. The DC API driver simulates the browser. The ordinary offline tests also
+exercise the Wallet API2 preview and reject routes.
+
+| Transport | Request | Cases across both formats | Expected reply |
+| --- | --- | ---: | --- |
+| HTTP | Missing nonce | 2 | `invalid_request` |
+| HTTP | Unsupported transaction type | 2 | `invalid_transaction_data` |
+| DC API | Missing required credential or claim | 12 | `access_denied` |
+| DC API | Missing or invalid signed request type | 8 | `invalid_request` |
+
+The task requires 24 distinct decisions with matching Wallet2 rejections and
+final OIDF passes. Each invocation writes a fresh report under
+`build/reports/simulated-holder/run-*/vp-wallet/`. These results cover protocol
+regressions only. Human decisions, browser behaviour and full-plan evidence
+remain separate. The hosted wallet job and [interactive prompt](HAIP-FULL-PLAN.md#optional-holder-prompt-for-local-vp-wallet-tests)
+keep their existing behaviour.
+
 ## Local HAIP full plan
 
 Use the [pinned 5.3.4 suite and evidence settings](HAIP-FULL-PLAN.md).

@@ -152,6 +152,7 @@ object ConformanceReportWriter {
         expectRejection: Boolean = false,
         producer: String? = null,
         mode: ConformanceExecutionMode = ConformanceExecutionMode.current,
+        simulatedHolder: Boolean = false,
     ) {
         val entries = results.map { result ->
             val accepted = result.isAccepted(expectRejection, mode)
@@ -182,7 +183,7 @@ object ConformanceReportWriter {
                 error = result.blockerMessage ?: result.skipReason ?:
                     (result.errorMessage ?: walletMismatch ?: result.message).takeUnless { accepted },
                 accepted = accepted,
-                executionMode = mode.value.takeIf { mode == ConformanceExecutionMode.FULL_PLAN },
+                executionMode = if (simulatedHolder) "simulated-holder" else mode.value.takeIf { mode == ConformanceExecutionMode.FULL_PLAN },
                 verifierStatus = result.verifierStatus?.name,
                 walletStatus = result.walletStatus,
                 expectedWalletStatus = result.expectedWalletStatus,
@@ -228,6 +229,9 @@ object ConformanceReportWriter {
 
     private fun buildSummary(role: Role, entries: List<Entry>, mode: ConformanceExecutionMode): String = buildString {
         appendLine("# ${role.title} Conformance Summary")
+        if (entries.any { it.executionMode == "simulated-holder" }) {
+            appendLine("Partial regression run with simulated holder decisions and simulated DC API transport.")
+        }
         appendLine()
         val skipped = entries.count { it.status in setOf("skipped", "not-applicable") }
         appendLine("- Total: ${entries.size}")

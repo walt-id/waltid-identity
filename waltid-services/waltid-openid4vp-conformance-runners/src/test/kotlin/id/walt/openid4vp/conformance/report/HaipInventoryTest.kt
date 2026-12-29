@@ -1,5 +1,6 @@
 package id.walt.openid4vp.conformance.report
 
+import id.walt.openid4vp.conformance.SimulatedHolder
 import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter.Entry
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter.Role
@@ -17,6 +18,7 @@ import id.walt.openid4vp.conformance.testplans.plans.vp.wallet.WalletModuleAppli
 import id.walt.openid4vp.conformance.testplans.runner.req.ExpectedModuleOutcome
 import id.walt.openid4vp.conformance.testplans.runner.req.ExpectedVerifierOutcome
 import id.walt.verifier2.data.Verification2Session.VerificationSessionStatus
+import id.waltid.openid4vp.wallet.WalletPresentFunctionality2.OID4VPErrorCode
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -33,6 +35,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
@@ -112,6 +115,44 @@ class HaipInventoryTest {
             }
             Fixture(role, selectors, CreateTestPlanResponse("plan-$index", first[0], modules))
         }
+
+    @Test
+    fun simulatedHolderCanOnlyNotifyOnceForEachOfThe24ExpectedWalletCases() = runTest {
+        val tests = fixtures.filter { it.role == Role.VP_WALLET }.flatMap { fixture ->
+            fixture.plan.modules.indices.map { fixture.info(it).copy(status = "WAITING", result = null) }
+        }
+        var current = tests.first()
+        val holder = SimulatedHolder { current }
+        val selected = tests.filter { test ->
+            val mode = test.variant.getValue("response_mode").jsonPrimitive.content
+            val error = when {
+                mode == "direct_post.jwt" && test.testName.endsWith("-missing-nonce") -> OID4VPErrorCode.INVALID_REQUEST
+                mode == "direct_post.jwt" && test.testName.endsWith("-unknown-transaction-data-type") ->
+                    OID4VPErrorCode.INVALID_TRANSACTION_DATA
+                mode == "dc_api.jwt" && test.testName.endsWith("-request-object-typ") -> OID4VPErrorCode.INVALID_REQUEST
+                mode == "dc_api.jwt" && (test.testName.endsWith("-claim-not-in-credential") ||
+                    test.testName.endsWith("-required-non-matching-credential")) -> OID4VPErrorCode.ACCESS_DENIED
+                else -> null
+            }
+            assertEquals(error != null, test.testName in holder.modules(mode))
+            if (error == null) return@filter false
+            current = test.copy(status = "INTERRUPTED")
+            assertFalse(holder.notifyVerifier(test.id, mode, error))
+            current = test
+            assertFalse(holder.notifyVerifier("other", mode, error))
+            assertFalse(holder.notifyVerifier(test.id, mode, OID4VPErrorCode.entries.first { it != error }))
+            assertTrue(holder.notifyVerifier(test.id, mode, error))
+            assertFalse(holder.notifyVerifier(test.id, mode, error))
+            true
+        }
+        for (dcApi in listOf(false, true)) {
+            val results = selected.filter { (it.variant["response_mode"] == JsonPrimitive("dc_api.jwt")) == dcApi }
+                .map { TestPlanResult(conformanceTestId = it.id) }
+            assertEquals(if (dcApi) 20 else 4, results.size)
+            holder.checkResults(results, dcApi)
+            assertFailsWith<IllegalStateException> { holder.checkResults(results.dropLast(1) + results.first(), dcApi) }
+        }
+    }
 
     private val verifier get() = fixtures.filter { it.role == Role.VP_VERIFIER }
     private fun Fixture.write(plan: CreateTestPlanResponse = this.plan) = checkNotNull(

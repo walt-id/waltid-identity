@@ -76,7 +76,12 @@ class WalletTestPlanRunner(
     /**
      * Execute the test plan and return results
      */
-    suspend fun test(): List<TestPlanResult> {
+    suspend fun test(): List<TestPlanResult> = runModules(null)
+
+    internal suspend fun runModules(simulatedHolderModules: Set<String>?): List<TestPlanResult> {
+        if (simulatedHolderModules != null) {
+            require(holder != null && testPlan.isHAIP && ConformanceExecutionMode.current == ConformanceExecutionMode.FULL_PLAN)
+        }
         println()
         println("=".repeat(80))
         println("VP Wallet Test Plan: ${testPlan.planName.consoleId()}")
@@ -106,6 +111,8 @@ class WalletTestPlanRunner(
 
             // Run each module
             modules.forEachIndexed { index, module ->
+                // Keep the original suite index for variant, attempt and terminal-log checks.
+                if (simulatedHolderModules != null && module.testModule !in simulatedHolderModules) return@forEachIndexed
                 println("[${index + 1}/${modules.size}] Running module: ${module.testModule.consoleId()}")
 
                 val inapplicable = WalletModuleApplicability.inapplicableReason(
@@ -148,6 +155,7 @@ class WalletTestPlanRunner(
             conformanceHost = conformanceHost,
             conformancePort = conformancePort,
             producer = testPlan.producerId,
+            simulatedHolder = simulatedHolderModules != null,
             expectRejection = testPlan.expectRejection,
             reportRoot = reportRoot,
         )
