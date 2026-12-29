@@ -65,7 +65,21 @@ internal object ConformanceTransportRetry {
      */
     fun interruptedByGateway(status: String?, log: List<TestLogEntry>): Boolean {
         if (!status.equals("INTERRUPTED", ignoreCase = true)) return false
-        return log.any { entry -> isGatewayStatus(entry.responseStatusCode) || isGatewayStatus(entry.actual) }
+        return log.any(::isGatewayEntry)
+    }
+
+    private fun isGatewayEntry(entry: TestLogEntry): Boolean =
+        isGatewayStatus(entry.responseStatusCode) || isGatewayStatus(entry.actual)
+
+    /** Also recognize the Spring HTTP log and the status condition used by the issuer plan. */
+    fun isIssuerGatewayEntry(entry: TestLogEntry): Boolean {
+        if (entry.httpStatus != null) {
+            return entry.src?.startsWith("EnsureHttpStatusCode") == true &&
+                entry.result == "FAILURE" && isGatewayStatus(entry.httpStatus)
+        }
+        val response = (entry.responseStatusCode as? JsonPrimitive)?.content
+        return isGatewayEntry(entry) || response == "502 BAD_GATEWAY" ||
+            response == "503 SERVICE_UNAVAILABLE" || response == "504 GATEWAY_TIMEOUT"
     }
 
     /**
