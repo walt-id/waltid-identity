@@ -35,6 +35,10 @@ on:
           - all
         default: both
   workflow_call:
+    outputs:
+      targets:
+        description: Exact apps, marketing versions and build numbers used for the archives
+        value: ${{ jobs.prepare.outputs.targets }}
     inputs:
       version_name:
         description: "CFBundleShortVersionString (numeric X.Y.Z)"
@@ -76,7 +80,7 @@ jobs:
   prepare:
     name: select-apps
     outputs:
-      apps: ${{ steps.select.outputs.apps }}
+      targets: ${{ steps.select.outputs.targets }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout all repos with ref fallback
@@ -91,6 +95,9 @@ jobs:
         id: select
         env:
           APP: ${{ inputs.app }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           case "$APP" in
@@ -104,7 +111,19 @@ jobs:
               fi ;;
             *) exit 1 ;;
           esac
-          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+          version_name="$(printf '%s' "$VERSION_NAME" | sed 's/^v//;s/^V//' | cut -d- -f1 | cut -d+ -f1)"
+          if [[ ! "$version_name" =~ ^[0-9]+([.][0-9]+){1,2}$ || ! "$VERSION_CODE" =~ ^([0-9]+([.][0-9]+){0,2})?$ ]]; then
+            echo "Invalid marketing version or build number" >&2
+            exit 1
+          fi
+          # Resolve once so promotion always targets the uploaded builds. Wallets
+          # use the run number. Verifiers use UTC days since 2026-01-01, hour, minute.
+          now=$(date +%s)
+          verifier_build="$((now / 86400 - 20454)).$((now / 3600 % 24)).$((now / 60 % 60))"
+          targets=$(jq -c --arg version "$version_name" --arg wallet "${VERSION_CODE:-$RUN_NUMBER}" \
+            --arg verifier "${VERSION_CODE:-$verifier_build}" \
+            'map({app: ., version: $version, build: (if startswith("verifier-") then $verifier else $wallet end)})' <<< "$apps")
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
 
   testflight:
     name: testflight-${{ matrix.app }}
@@ -121,7 +140,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(needs.prepare.outputs.apps) }}
+        include: ${{ fromJSON(needs.prepare.outputs.targets) }}
     steps:
       - name: Checkout all repos with ref fallback
         uses: walt-id/waltid-identity/.github/actions/checkout-repos@cba255efcba637f429422c132ccaf46b13b9572b
@@ -171,14 +190,8 @@ jobs:
         id: settings
         env:
           APP: ${{ matrix.app }}
-          VERSION_NAME: ${{ inputs.version_name }}
-          VERSION_CODE: ${{ inputs.version_code }}
-          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
-          version_name="$(printf '%s' "$VERSION_NAME" | sed 's/^v//;s/^V//' | cut -d- -f1 | cut -d+ -f1)"
-          [[ "$version_name" =~ ^[0-9]+([.][0-9]+){1,2}$ ]]
-          [[ "$VERSION_CODE" =~ ^([0-9]+([.][0-9]+){0,2})?$ ]]
           case "$APP" in
             compose)
               echo "app_profile=IOS_PROFILE_COMPOSE_APP" >> "$GITHUB_OUTPUT"
@@ -213,14 +226,6 @@ jobs:
               exit 1
               ;;
           esac
-          echo "version_name=${version_name}" >> "$GITHUB_OUTPUT"
-          # Manual dispatch and promotion have separate run counters. Use days
-          # since 2026-01-01 UTC, hours and minutes for verifier uploads.
-          if [[ "$APP" == verifier-* && -z "$VERSION_CODE" ]]; then
-            now=$(date +%s)
-            VERSION_CODE="$((now / 86400 - 20454)).$((now / 3600 % 24)).$((now / 60 % 60))"
-          fi
-          echo "version_code=${VERSION_CODE:-$RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
       - name: Resolve merged pull request
         id: pr
@@ -282,8 +287,8 @@ jobs:
         env:
           SCHEME: ${{ steps.settings.outputs.scheme }}
           PROJECT_DIR: ${{ steps.settings.outputs.project_dir }}
-          VERSION_NAME: ${{ steps.settings.outputs.version_name }}
-          VERSION_CODE: ${{ steps.settings.outputs.version_code }}
+          VERSION_NAME: ${{ matrix.version }}
+          VERSION_CODE: ${{ matrix.build }}
           ARCHIVE_PATH: ${{ runner.temp }}/${{ matrix.app }}.xcarchive
           EXPORT_PATH: ${{ runner.temp }}/${{ matrix.app }}-export
           APP_BUNDLE_ID: ${{ steps.settings.outputs.app_bundle_id }}

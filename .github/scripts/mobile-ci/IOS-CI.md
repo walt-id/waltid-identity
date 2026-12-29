@@ -73,8 +73,58 @@ If WalletCore succeeded and only an archive failed, use **Re-run failed jobs**
 while the one-day WalletCore artifact is available. This reuses that framework.
 Once the artifact expires, run **Distribute iOS TestFlight** on the intended
 release ref, select only the failed app and supply an unused build number.
-Leave `export_only` unchecked to publish. This builds a fresh WalletCore and
+Leave `export_only` unchecked to upload. This builds a fresh WalletCore and
 avoids uploading the successful app again.
+
+## External TestFlight groups
+
+Fastlane uploads the IPA and its notes. The separate **TestFlight external testing**
+workflow targets an existing build by iOS bundle ID, marketing version and build
+number. The transfer to external testers is opt-in. Signing rehearsals and
+standalone archive uploads never start it.
+
+1. In App Store Connect, configure the external groups, enable their public links
+   and complete the beta review information. Use an App Store Connect team key
+   with access to the selected apps and permission to manage TestFlight. The workflow
+   uses the same three `APP_STORE_CONNECT_*` secrets as the uploader.
+2. Set the full public invitation URLs in GitHub Actions repository variables.
+   Use `TESTFLIGHT_COMPOSE_PUBLIC_LINK` and `TESTFLIGHT_NATIVE_PUBLIC_LINK` for
+   the wallets, and `TESTFLIGHT_VERIFIER_COMPOSE_PUBLIC_LINK` and
+   `TESTFLIGHT_VERIFIER_NATIVE_PUBLIC_LINK` for the verifiers. Match the
+   [links in the README](../../../README.md). The job verifies each link
+   against the corresponding app before making changes.
+3. Run **TestFlight external testing** with the exact uploaded version and build.
+   Choose a single app, `both` for the wallets or `verifier` for both verifiers.
+   Use a pair only when both builds have identical numbers. Leave `distribute`
+   unchecked to inspect group membership, auto-notify and Apple's review state.
+4. To distribute that build, repeat with `distribute` checked. For future general
+   releases, set `TESTFLIGHT_AUTO_DISTRIBUTE` to `true`. Unset it to stop future
+   automatic submissions.
+
+Promotion waits for all selected uploads to succeed and reuses the exact app,
+marketing version and build number for each archive. Wallets use the promotion
+run number. Verifiers share one UTC build number calculated before archiving.
+Releases without the verifier apps target only the wallets.
+
+Distribution waits up to five minutes for Apple to process the exact build.
+If processing takes longer, inspect it later and rerun distribution for that
+build. The job confirms group assignment before enabling automatic notification
+and submitting eligible builds. Auto-notify applies to the whole build. If
+another external group or individual testers are assigned, manage distribution
+in App Store Connect. Internal groups can stay assigned.
+
+Apple decides whether each build needs review. The job uses the selected
+build's own approval state. The job summary distinguishes pending review
+from active testing. Check again before announcing availability. If Apple
+needs export compliance or rejects a submission, resolve it in App Store
+Connect. If an approved build still needs **Start Testing**, check its
+assigned testers first. A manual notification goes to all assigned testers.
+
+After a partial failure, inspect the same build and rerun only the affected
+app. The job rechecks membership and review state without re-uploading the
+binary, expiring other builds or cancelling an existing review.
+
+See [Apple's external testing guide](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/).
 
 ## Shared app test products
 

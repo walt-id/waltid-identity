@@ -387,6 +387,25 @@ jobs:
       release_tag: ${{ needs.source.outputs.tag }}
       checkout-refs: ${{ needs.source.outputs.checkout-refs }}
       app: all
+  testflight-external:
+    if: ${{ !cancelled() && needs.testflight.result == 'success' && vars.TESTFLIGHT_AUTO_DISTRIBUTE == 'true' }}
+    needs: testflight
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.testflight.outputs.targets) }}
+    uses: ./.github/workflows/testflight-external.yml
+    permissions:
+      contents: read
+    secrets:
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+    with:
+      app: ${{ matrix.app }}
+      version: ${{ matrix.version }}
+      build: ${{ matrix.build }}
+      distribute: true
   enterprise-release:
     name: Create Enterprise Release
     runs-on: ubuntu-latest

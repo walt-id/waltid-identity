@@ -1,0 +1,88 @@
+name: TestFlight external testing
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Wallets (both), verifiers (verifier) or one app
+        type: choice
+        options: [both, compose, native, verifier, verifier-compose, verifier-native]
+        default: both
+        required: true
+      version:
+        description: Exact marketing version (X.Y or X.Y.Z)
+        type: string
+        required: true
+      build:
+        description: Exact uploaded build number, including any dots
+        type: string
+        required: true
+      distribute:
+        description: Assign the public group and submit for beta review if needed (unchecked only inspects)
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      app:
+        type: string
+        default: both
+      version:
+        type: string
+        required: true
+      build:
+        type: string
+        required: true
+      distribute:
+        type: boolean
+        default: false
+    secrets:
+      APP_STORE_CONNECT_KEY_ID:
+        required: true
+      APP_STORE_CONNECT_ISSUER_ID:
+        required: true
+      APP_STORE_CONNECT_PRIVATE_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  external:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: >-
+          ${{ fromJSON(inputs.app == 'both' && '["compose","native"]' ||
+                      inputs.app == 'verifier' && '["verifier-compose","verifier-native"]' ||
+                      inputs.app == 'compose' && '["compose"]' ||
+                      inputs.app == 'native' && '["native"]' ||
+                      inputs.app == 'verifier-compose' && '["verifier-compose"]' ||
+                      inputs.app == 'verifier-native' && '["verifier-native"]' || '[]') }}
+    concurrency:
+      group: testflight-external-${{ matrix.app }}-${{ inputs.version }}-${{ inputs.build }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts/mobile-ci
+      - name: Install App Store Connect authentication dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/testflight"
+          "$RUNNER_TEMP/testflight/bin/pip" install --only-binary=:all: 'PyJWT[crypto]==2.15.1' 'cryptography==51.0.1'
+      - name: Check build and requested external distribution
+        env:
+          APP: ${{ matrix.app }}
+          APP_VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build }}
+          DISTRIBUTE: ${{ inputs.distribute }}
+          TESTFLIGHT_COMPOSE_PUBLIC_LINK: ${{ vars.TESTFLIGHT_COMPOSE_PUBLIC_LINK }}
+          TESTFLIGHT_NATIVE_PUBLIC_LINK: ${{ vars.TESTFLIGHT_NATIVE_PUBLIC_LINK }}
+          TESTFLIGHT_VERIFIER_COMPOSE_PUBLIC_LINK: ${{ vars.TESTFLIGHT_VERIFIER_COMPOSE_PUBLIC_LINK }}
+          TESTFLIGHT_VERIFIER_NATIVE_PUBLIC_LINK: ${{ vars.TESTFLIGHT_VERIFIER_NATIVE_PUBLIC_LINK }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+        run: '"$RUNNER_TEMP/testflight/bin/python" .github/scripts/mobile-ci/testflight_external.py'

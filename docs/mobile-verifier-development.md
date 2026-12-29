@@ -54,10 +54,17 @@ VerifierCore XCFramework. Compose links its Kotlin framework directly.
 
 Android defaults to Unix seconds for the version code. TestFlight defaults to
 UTC days since 1 January 2026, hours and minutes. For a retry in the same time
-interval, wait or supply a larger unused version code. Check processing and
-export compliance in App Store Connect after upload. Add internal testers to
-each app's automatic distribution group. Configure external testing separately,
-including beta review and invitations. The workflow does not submit to the store.
+interval, wait or supply a larger unused version code. Add internal testers to
+each app's automatic distribution group.
+
+With `TESTFLIGHT_AUTO_DISTRIBUTE=true`, promotion assigns each uploaded verifier
+to its configured external group and submits eligible builds for beta review.
+The [external testing guide](../.github/scripts/mobile-ci/IOS-CI.md#external-testflight-groups)
+lists the app-specific link variables and recovery steps. For an existing build,
+run **TestFlight external testing** with `verifier-compose` or `verifier-native`
+and its exact dotted build number. Leave `distribute` unchecked to inspect it.
+Apple controls approval. Resolve compliance and any remaining **Start Testing**
+action in App Store Connect. These workflows never submit for App Store release.
 
 ## Integration decisions
 

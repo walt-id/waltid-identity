@@ -32,10 +32,14 @@ class DistributionTest(unittest.TestCase):
         subprocess.run(["bash", "-c", script], cwd=self.root, env={**self.env, **env}, check=True)
         return dict(line.split("=", 1) for line in output.read_text().splitlines())
 
+    def targets(self, selection, build=""):
+        result = self.step("ios-testflight", "Select apps present at the release revision", APP=selection,
+                           VERSION_NAME="v1.2.3-rc1", VERSION_CODE=build, RUN_NUMBER="42")
+        return json.loads(result["targets"])
+
     def test_promotion_uses_only_apps_present_on_the_selected_revision(self):
         def apps(selection):
-            result = self.step("ios-testflight", "Select apps present at the release revision", APP=selection)
-            return json.loads(result["apps"])
+            return [target["app"] for target in self.targets(selection)]
 
         wallets = ["compose", "native"]
         verifiers = ["verifier-compose", "verifier-native"]
@@ -45,6 +49,24 @@ class DistributionTest(unittest.TestCase):
         self.assertEqual(apps("both"), wallets)
         self.assertEqual(apps("verifier"), verifiers)
         self.assertEqual(apps("verifier-native"), ["verifier-native"])
+
+    def test_upload_and_external_testing_share_the_exact_release_targets(self):
+        (self.root / "waltid-identity/waltid-applications/waltid-verifier-demo-ios").mkdir(parents=True)
+        clock = self.root / "date"
+        # 2026-01-03 04:05 UTC
+        clock.write_text(f"#!/bin/sh\necho {20456 * 86400 + 4 * 3600 + 5 * 60}\n")
+        clock.chmod(0o755)
+        self.assertEqual(self.targets("all"), [
+            {"app": "compose", "version": "1.2.3", "build": "42"},
+            {"app": "native", "version": "1.2.3", "build": "42"},
+            {"app": "verifier-compose", "version": "1.2.3", "build": "2.4.5"},
+            {"app": "verifier-native", "version": "1.2.3", "build": "2.4.5"},
+        ])
+        self.assertEqual(self.targets("verifier-native", "34.16.57"), [
+            {"app": "verifier-native", "version": "1.2.3", "build": "34.16.57"},
+        ])
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.targets("verifier", "1.2.3.4")
 
     def test_firebase_aliases_and_override(self):
         for variant, override, expected in [("preview", "", "testing"), ("production", "", "general"),
@@ -60,9 +82,7 @@ class DistributionTest(unittest.TestCase):
         stub.chmod(0o755)
         for app in ["compose", "native", "verifier-compose", "verifier-native"]:
             with self.subTest(app=app):
-                settings = self.step("ios-testflight", "Resolve app settings", APP=app,
-                                     VERSION_NAME="v1.2.3-rc1", VERSION_CODE="", RUN_NUMBER="42")
-                self.assertEqual(settings["version_name"], "1.2.3")
+                settings = self.step("ios-testflight", "Resolve app settings", APP=app)
                 scheme = settings.get("scheme", "iosApp")
                 source = ROOT / Path(settings["project_dir"]).relative_to("waltid-identity")
                 dest = self.root / app
