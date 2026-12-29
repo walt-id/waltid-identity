@@ -2205,7 +2205,11 @@ class WalletDemoAppTestScenarios(
     }
 
     private fun ComposeUiTest.openManualScanner() {
-        onNodeWithTag(WalletUiTestTags.ScanButton).performClick()
+        // After unlock the session can be ready before Scan reaches the merged semantics tree.
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodesWithTag(WalletUiTestTags.ScanButton).fetchSemanticsNodes().size == 1
+        }
+        onNodeWithTag(WalletUiTestTags.ScanButton).assertIsDisplayed().performClick()
         onNodeWithTag("wallet.scanMode").performClick()
         onNodeWithTag(WalletUiTestTags.ScanInput).assertIsDisplayed()
     }
