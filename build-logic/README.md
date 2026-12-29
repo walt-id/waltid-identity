@@ -117,6 +117,11 @@ integration tests start the API in-process and count towards the API.
 ./gradlew :koverXmlReport -Pwaltid.coverage=true -Pwaltid.coverage.projects=:waltid-libraries:sdjwt:waltid-sdjwt
 ```
 
+To report only the projects inside one directory, add `-Pwaltid.coverage.report-root=<dir>`. The tests
+of the other projects still run and count. Identity's CI sets it to `waltid-identity`: its artifacts are
+public, so they must not describe Enterprise or License code. The `coverage-report` action checks this
+again and publishes nothing if the Identity report contains classes of another repository.
+
 The merged reports are written to `build/reports/kover/` of the root build. The convention:
 
 - measures the `main` source set (for multiplatform modules, the JVM target) and instruments only
@@ -131,4 +136,9 @@ The merged reports are written to `build/reports/kover/` of the root build. The 
 In CI, the `coverage-report` action (`.github/actions/coverage-report`) summarizes the merged
 report in the job summary. It shows coverage of the lines a pull request adds or changes against a
 70% target, total coverage per repository compared with the latest summary from `main`, and coverage
-per module. It adds a warning when coverage is low but does not fail the job.
+per module. It adds a warning when coverage is low, or when the summary or an upload fails, but does not
+fail the job. Changed lines are the diff between the base and head commits of the workflow event. If the
+build checked out another commit, they are listed as not measured.
+
+The workflows turn coverage on only if `.github/scripts/ci/coverage-supported.sh` succeeds, because the
+Unified Build and Identity checkouts can come from different revisions.

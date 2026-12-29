@@ -51,6 +51,67 @@ class CoveragePluginTest {
         assertTrue("include=id.walt.*" in agentArguments, agentArguments.joinToString("\n"))
     }
 
+    @Test
+    fun `report root leaves out private projects but keeps the credit of their tests`() {
+        val root = fixture()
+        root.resolve("settings.gradle.kts").appendText("""
+
+            include(":private-api")
+            project(":private-api").projectDir = file("private/api")
+        """.trimIndent())
+        root.writeSource("private/api/build.gradle.kts", """
+            plugins { id("org.jetbrains.kotlin.jvm") }
+            dependencies {
+                implementation(project(":lib"))
+                testImplementation(kotlin("test"))
+            }
+            tasks.withType<Test>().configureEach { useJUnitPlatform() }
+        """.trimIndent())
+        root.writeSource("private/api/src/main/kotlin/id/walt/secret/Secret.kt", """
+            package id.walt.secret
+
+            import id.walt.fixture.Greeter
+
+            fun secret(): String = Greeter().greet("secret")
+        """.trimIndent())
+        root.writeSource("private/api/src/test/kotlin/id/walt/secret/SecretTest.kt", """
+            package id.walt.secret
+
+            import kotlin.test.Test
+            import kotlin.test.assertEquals
+
+            class SecretTest {
+                @Test
+                fun greets() = assertEquals("Hello, secret", secret())
+            }
+        """.trimIndent())
+        // Only the private project may exercise Greeter here.
+        root.resolve("lib-examples/src/test").deleteRecursively()
+
+        runner(root, ":koverXmlReport", "-Pwaltid.coverage=true", "-Pwaltid.coverage.report-root=lib").build()
+        val report = root.resolve("build/reports/kover/report.xml").readText()
+        assertFalse("secret" in report.lowercase(), "Private code must not be reported:\n$report")
+        val covered = Regex("""<sourcefile name="Greeter.kt">.*?<counter type="LINE" missed="\d+" covered="(\d+)"/>""", RegexOption.DOT_MATCHES_ALL)
+            .find(report)?.groupValues?.get(1) ?: error("Greeter.kt is missing from the report:\n$report")
+        assertTrue(covered.toInt() > 0, report)
+    }
+
+    @Test
+    fun `can be applied from the build script like the Unified Build root does`() {
+        val root = fixture()
+        root.resolve("build.gradle.kts").writeText("""
+            plugins {
+                id("org.jetbrains.kotlin.jvm") apply false
+                id("waltid.kotlin-warnings")
+            }
+            if (file("lib").isDirectory) apply(plugin = "waltid.coverage")
+        """.trimIndent())
+        assertFalse("koverXmlReport" in runner(root, "tasks", "--all").build().output)
+        val output = runner(root, ":koverXmlReport", "--dry-run", "-Pwaltid.coverage=true").build().output
+        assertTrue(":lib:test SKIPPED" in output, output)
+        assertFalse(":lib:liveTest SKIPPED" in output, output)
+    }
+
     private fun runner(root: File, vararg arguments: String) = GradleRunner.create()
         .withProjectDir(root)
         .withPluginClasspath()

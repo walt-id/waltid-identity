@@ -13,7 +13,12 @@ report entries through their `package` declaration, so every source root that to
 build is scanned. Lines that the report does not list (comments, declarations, code for non-JVM
 targets) are not counted.
 
-It never fails the build for low coverage. It prints GitHub `::warning::` annotations instead.
+It never fails the build: not for low coverage, and not when the summary itself cannot be made.
+It prints GitHub `::warning::` annotations instead. Outputs are written only once everything is
+computed, so --json-out exists only if the summary succeeded.
+
+--only-repo NAME is for public repositories. It refuses to write anything when the report contains
+classes of another scanned repository.
 
 Usage:
     coverage_report.py --report build/reports/kover/report.xml \\
@@ -29,6 +34,7 @@ import json
 import os
 import re
 import sys
+import traceback
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -324,6 +330,28 @@ def render(
     return "\n".join(lines), warnings
 
 
+def foreign_entries(report: dict[str, ReportFile], sources: dict[str, list[SourceFile]], repo: str) -> list[str]:
+    """Report entries whose sources exist only in repositories other than `repo`."""
+    return [
+        key for key in report
+        if (repos := {candidate.repo for candidate in sources.get(key, [])}) and repo not in repos
+    ]
+
+
+def read_baseline(path: Path) -> dict | None:
+    """The summary of main, or None when it does not have the shape summary_json() writes."""
+    try:
+        baseline = json.loads(path.read_text(encoding="utf-8"))
+        for counter in baseline["repositories"].values():
+            percent = counter["percent"]
+            if percent is not None and (isinstance(percent, bool) or not isinstance(percent, (int, float))):
+                raise TypeError("percent is not a number")
+        return baseline
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        print("::warning title=Coverage::Ignoring the coverage baseline from main, because it is not readable.")
+        return None
+
+
 def summary_json(analysis: Analysis) -> dict:
     def counter_json(counter: LineCounter) -> dict:
         percent = counter.percent()
@@ -343,7 +371,7 @@ def summary_json(analysis: Analysis) -> dict:
     }
 
 
-def main(argv: list[str] | None = None) -> int:
+def summarize(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--report", required=True, type=Path, help="Merged Kover XML report")
     parser.add_argument("--source-root", action="append", default=[], metavar="NAME=DIR",
@@ -351,6 +379,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--changed-repo", help="NAME of the --source-root the diff belongs to")
     parser.add_argument("--diff", type=Path, help="Unified diff of the pull request")
     parser.add_argument("--diff-unavailable", help="Reason shown when no diff could be fetched")
+    parser.add_argument("--only-repo", help="Write nothing if the report has classes of another --source-root")
     parser.add_argument("--threshold", type=float, default=70.0, help="Changed-line coverage target, in percent")
     parser.add_argument("--baseline", type=Path, help="coverage-summary.json from main")
     parser.add_argument("--json-out", type=Path, help="Write this run's summary for later baselines")
@@ -383,14 +412,18 @@ def main(argv: list[str] | None = None) -> int:
         diff = parse_diff(args.diff.read_text(encoding="utf-8", errors="replace"))
         diff_state = "ok"
 
-    baseline = None
-    if args.baseline and args.baseline.is_file():
-        try:
-            baseline = json.loads(args.baseline.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            print(f"::warning::Ignoring unreadable coverage baseline {args.baseline}")
+    baseline = read_baseline(args.baseline) if args.baseline else None
 
-    analysis = analyse(parse_report(args.report), sources, args.changed_repo, diff)
+    report = parse_report(args.report)
+    if args.only_repo:
+        foreign = foreign_entries(report, sources, args.only_repo)
+        if foreign:
+            # Only the count: this log is public as well.
+            print(f"::warning title=Coverage::The report has {len(foreign)} source files from outside "
+                  f"{args.only_repo}, so nothing was published. Set -Pwaltid.coverage.report-root.")
+            return 0
+
+    analysis = analyse(report, sources, args.changed_repo, diff)
     markdown, warnings = render(analysis, args.changed_repo, diff_state, args.threshold, baseline)
 
     if args.markdown_out:
@@ -403,6 +436,15 @@ def main(argv: list[str] | None = None) -> int:
     for warning in warnings:
         print(f"::warning title=Coverage::{warning}")
     return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        return summarize(argv)
+    except Exception as error:  # Reporting must not change the result of the build it describes.
+        traceback.print_exc()
+        print(f"::warning title=Coverage::Coverage was not summarized ({type(error).__name__}).")
+        return 0
 
 
 if __name__ == "__main__":

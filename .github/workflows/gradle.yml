@@ -188,8 +188,11 @@ jobs:
         run: |
           set -o pipefail
           coverage=()
-          # Kover runs once the unified-build root applies waltid.coverage (WAL-1940); until then the build runs without it.
-          grep -q 'id("waltid.coverage")' build.gradle.kts && coverage=(:koverXmlReport -Pwaltid.coverage=true)
+          # Unified Build and Identity are checked out separately; without support in both, the build runs as before.
+          # This repository is public: the report must cover Identity only.
+          if bash waltid-identity/.github/scripts/ci/coverage-supported.sh; then
+            coverage=(:koverXmlReport -Pwaltid.coverage=true -Pwaltid.coverage.report-root=waltid-identity)
+          fi
           ./gradlew build allTests "${coverage[@]}" -PskipLiveConformance=true --continue --console=plain --warning-mode=summary | tee "$RUNNER_TEMP/gradle-build.log"
         env:
           CI: "true"
@@ -207,8 +210,11 @@ jobs:
         run: |
           set -o pipefail
           coverage=()
-          # Kover runs once the unified-build root applies waltid.coverage (WAL-1940); until then the build runs without it.
-          grep -q 'id("waltid.coverage")' build.gradle.kts && coverage=(:koverXmlReport -Pwaltid.coverage=true)
+          # Unified Build and Identity are checked out separately; without support in both, the build runs as before.
+          # This repository is public: the report must cover Identity only.
+          if bash waltid-identity/.github/scripts/ci/coverage-supported.sh; then
+            coverage=(:koverXmlReport -Pwaltid.coverage=true -Pwaltid.coverage.report-root=waltid-identity)
+          fi
           ./gradlew clean cleanAllTests build allTests "${coverage[@]}" -PskipLiveConformance=true --rerun-tasks --no-daemon --continue --console=plain --warning-mode=summary | tee "$RUNNER_TEMP/gradle-build.log"
         env:
           CI: "true"

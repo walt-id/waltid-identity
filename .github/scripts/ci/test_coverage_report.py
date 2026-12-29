@@ -168,6 +168,29 @@ class CoverageReportTest(unittest.TestCase):
         self.assertIn("Not a pull request", text)
         self.assertIn("| identity | 3/5 | 60.0% | n/a |", text)
 
+    def test_unusable_baselines_are_ignored(self):
+        baseline = self.root / "main.json"
+        for text in ("", "[]", "null", '{"repositories": null}', '{"repositories": {"identity": null}}',
+                     '{"repositories": {"identity": {}}}', '{"repositories": {"identity": {"percent": "75"}}}'):
+            with self.subTest(text):
+                baseline.write_text(text, encoding="utf-8")
+                markdown, _ = self.run_report("--baseline", str(baseline))
+                self.assertIn("| identity | 3/5 | 60.0% | n/a |", markdown)
+                (self.root / "summary.md").unlink()
+
+    def test_unreadable_report_warns_and_writes_nothing(self):
+        (self.root / "report.xml").write_text(REPORT[:200], encoding="utf-8")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+            code = coverage_report.main([
+                "--report", str(self.root / "report.xml"), "--source-root", f"identity={self.repo}",
+                "--markdown-out", str(self.root / "summary.md"), "--json-out", str(self.root / "summary.json"),
+            ])
+        self.assertEqual(code, 0)
+        self.assertIn("::warning title=Coverage::Coverage was not summarized", output.getvalue())
+        self.assertFalse((self.root / "summary.md").exists())
+        self.assertFalse((self.root / "summary.json").exists())
+
     def test_line_ranges(self):
         self.assertEqual(coverage_report.line_ranges([7, 1, 2, 3, 9, 10]), "1-3, 7, 9-10")
 
