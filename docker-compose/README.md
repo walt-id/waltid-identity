@@ -261,7 +261,7 @@ Dependencies
 
 - Web Portal2: [http://localhost:7105](http://localhost:7105)
 - Compose Web Wallet: [http://localhost:7106](http://localhost:7106)
-- Credential Repo: [http://localhost:7103](http://localhost:7103)
+- Credential Repo: [http://localhost:7103](http://localhost:7103) (requires the `services` or `all` profile)
 
 Optional `WALLET_BRAND_*` variables in `.env` rewrite that app's `branding.json` (title and Material3 colours) at container start.
 
@@ -311,6 +311,21 @@ and the Compose web wallet's wallet-api2 base URL.
   - if not set, `latest` tag is used
 
 ## Troubleshooting
+
+### A service or an app is not reachable on its port
+
+Check the status of the containers:
+
+```bash
+$ docker compose ps -a
+```
+
+- **Some are `Created` instead of `Up`:** one container could not start, and because of that others were not started either.
+  A common cause is a port that is already in use: `docker compose up` then stops with an error that contains the port number.
+  Stop the program that uses it, or change the port in `.env` (e.g. `PG_ADMIN_PORT` for `8080`, `POSTGRES_DB_PORT` for `5432`),
+  and run `docker compose up` again.
+- **All are `Up`, but the port answers `502`:** the service behind it is still starting, or it is not in the list
+  because its [profile](#start-services-using-compose-profiles) is not enabled.
 
 ### Updating ports doesn't work
 
