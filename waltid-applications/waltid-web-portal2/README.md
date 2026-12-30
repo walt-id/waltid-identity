@@ -120,7 +120,7 @@ For signed PID wallet requests in Simple and Advanced mode, Portal2 loads the ve
 
 Supply those values through the server environment using a local `.env` during development or a Kubernetes secret for deployments. If `NUXT_VERIFIER_PROXY_TARGET` is unset, the create route uses `NUXT_PUBLIC_VERIFIER_BASE` when it is an absolute URL.
 
-The header wallet selector chooses which issuer and verifier policy the portal uses. **walt.id** uses the community issuer and an unsigned verification request. **EUDI Reference Wallet**, **France Identité**, and **d-you** use separate Enterprise issuer services. Credential cards are loaded from that issuer’s metadata. Offer creation, issuance events, and verification creation go through portal2. The browser sends a wallet id and does not receive issuer keys, verifier keys, or the Enterprise API token.
+The header wallet selector chooses which issuer and verifier policy the portal uses. **walt.id** uses the community issuer and an unsigned verification request. **EUDI Reference Wallet**, **France Identité**, **d-you**, and **Valera** use separate Enterprise issuer services. Credential cards are loaded from that issuer’s metadata. Offer creation, issuance events, and verification creation go through portal2. The browser sends a wallet id and does not receive issuer keys, verifier keys, or the Enterprise API token.
 
 ```text
 NUXT_ES_BASE_URL=
@@ -129,15 +129,22 @@ NUXT_ES_PASSWORD=
 NUXT_ES_EUDI_REF_ISSUER_TARGET=
 NUXT_ES_FRANCE_IDENTITE_ISSUER_TARGET=
 NUXT_ES_DYOU_ISSUER_TARGET=
+NUXT_ES_VALERA_ISSUER_TARGET=
 ```
 
 `NUXT_ES_EMAIL` and `NUXT_ES_PASSWORD` stay on the portal2 server. It signs in at `{NUXT_ES_BASE_URL}/auth/account/emailpass` and sends the returned session token as `Authorization: Bearer`. Leave the Enterprise values empty until `scripts/provision-enterprise-demo.sh` has created the issuer services. That script reads `ES_ADMIN_TOKEN` and does not print it. On the public demo, organization creation is disabled, so the script creates a dedicated tenant in `ES_ORGANIZATION` (default `waltid`).
 
-Hosted portal2 reads the same six names from the `portal2-enterprise-secret` Kubernetes secret. Manual branch deploys create that secret from `PORTAL2_ENTERPRISE_ENV_TEST`, a dotenv document that is not committed. Test and demo deployments use the secret already present in the cluster, alongside `portal2-pid-secret`.
+Hosted portal2 reads the same names from the `portal2-enterprise-secret` Kubernetes secret. `NUXT_ES_VALERA_ISSUER_TARGET` is optional for deployment. Until it is set, selecting Valera for issuance reports that its issuer is not configured. Manual branch deploys create that secret from `PORTAL2_ENTERPRISE_ENV_TEST`, a dotenv document that is not committed. Test and demo deployments use the secret already present in the cluster, alongside `portal2-pid-secret`.
 
 ### German sandbox interoperability
 
 For d-you, Portal2 offers the PID credential types for verification only. The German sandbox requires a PID-provider entitlement that the demo issuer does not have. Other advertised credentials can still be issued. Default d-you PID-only requests authenticate the German sandbox PID provider list using its independently published list-signing certificate. Verifier2 uses the provider’s issuance and revocation services to authorize separate status-list signing CAs, while retaining signature and credential-status checks for both mdoc and SD-JWT PID. Explicit credential policies remain configurable. Update the pinned public certificate when the sandbox list signer rotates. For d-you PID-only presentation requests that contain an mdoc PID, Portal2 omits `mso_mdoc/certificate_profile` because the sandbox signing certificate currently lacks mandatory ETSI PID profile extensions. The other default VP checks and the configured credential policies remain in effect. Restore the certificate-profile check once the sandbox supplies a compliant certificate.
+
+### Valera interoperability
+
+Valera uses its own issuer for the mdoc and SD-JWT PID. Both include the nationality, expiry date, issuing authority and issuing country, which Valera requires. The setup script reuses the EUDI Reference issuer’s signing key and certificate when they are configured. Verification reuses the `NUXT_PID_EUDI_REF_*` values.
+
+Batch, deferred and DC API flows are not offered because they have not been tested with Valera.
 
 ### Batch and deferred issuance in Simple view
 

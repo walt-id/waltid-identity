@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
     throw createError({
       statusCode: 400,
       statusMessage:
-        "walletId must be walt-id, eudi-reference-wallet, france-identite, or d-you",
+        "walletId must be walt-id, eudi-reference-wallet, france-identite, d-you, or valera",
     });
   }
 

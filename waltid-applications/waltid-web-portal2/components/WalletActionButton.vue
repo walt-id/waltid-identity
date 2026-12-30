@@ -66,6 +66,10 @@ const eudiLabel = computed(() =>
     : "Verify with EUDI Reference Wallet",
 );
 
+const valeraLabel = computed(() =>
+  props.action === "issue" ? "Add to Valera" : "Verify with Valera",
+);
+
 const issuanceBlocked = computed(
   () => props.action === "issue" && props.walletId === "france-identite",
 );
@@ -101,5 +105,14 @@ const issuanceBlocked = computed(
     @click="emit('click')"
   >
     <img :src="eudiSrc" alt="" class="h-[55px] w-auto" />
+  </button>
+  <button
+    v-else-if="walletId === 'valera'"
+    type="button"
+    class="btn btn-primary w-full sm:w-auto"
+    :disabled="disabled"
+    @click="emit('click')"
+  >
+    {{ valeraLabel }}
   </button>
 </template>

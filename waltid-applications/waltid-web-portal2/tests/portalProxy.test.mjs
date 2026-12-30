@@ -264,21 +264,24 @@ test("Portal2 API proxies", { timeout: 30_000 }, async (t) => {
   });
 
   await t.test("injects server-held material for signed sessions and redacts upstream responses", async () => {
-    const body = JSON.stringify({
-      walletId: "eudi-reference-wallet",
-      flow_type: "cross_device",
-      core_flow: { key: legacyKey, signed_request: false },
-    });
-    const response = await post(body);
-    assert.equal(response.status, 200);
-    assert.deepEqual(JSON.parse(response.body), { sessionId: "synthetic-payment" });
-    assert.deepEqual(JSON.parse(captured.at(-1)).core_flow, {
-      signed_request: true,
-      encrypted_response: true,
-      key: { type: "jwk", jwk: serverKey },
-      x5c,
-      clientId,
-    });
+    let body;
+    for (const walletId of ["eudi-reference-wallet", "valera"]) {
+      body = JSON.stringify({
+        walletId,
+        flow_type: "cross_device",
+        core_flow: { key: legacyKey, signed_request: false },
+      });
+      const response = await post(body);
+      assert.equal(response.status, 200);
+      assert.deepEqual(JSON.parse(response.body), { sessionId: "synthetic-payment" });
+      assert.deepEqual(JSON.parse(captured.at(-1)).core_flow, {
+        signed_request: true,
+        encrypted_response: true,
+        key: { type: "jwk", jwk: serverKey },
+        x5c,
+        clientId,
+      });
+    }
 
     upstreamStatus = 422;
     const error = await post(body);

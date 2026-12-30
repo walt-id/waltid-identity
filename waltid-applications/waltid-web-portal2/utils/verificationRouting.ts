@@ -11,7 +11,7 @@ export function walletForVerification(
     return getWallet("eudi-reference-wallet");
   }
   throw new Error(
-    "walletId must be walt-id, eudi-reference-wallet, france-identite, or d-you",
+    "walletId must be walt-id, eudi-reference-wallet, france-identite, d-you, or valera",
   );
 }
 

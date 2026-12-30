@@ -147,7 +147,7 @@ request POST "${API_BASE}/v1/${X509_SERVICE_ID}/x509-service-api/iso/document-si
 
 portrait_file="$repo_root/waltid-applications/waltid-wallet-demo-test-fixtures/resources/files/synthetic-portrait.jpg"
 python3 - "$tmp/issuers.json" "$KEY_ID" "$KMS_ID" "$tmp/body" "$portrait_file" <<'PY'
-import base64, json, sys
+import base64, copy, json, sys
 from pathlib import Path
 path, key_id, kms_id, signer_path, portrait_path = sys.argv[1:]
 signer = json.loads(Path(signer_path).read_text())["certificatePEM"]
@@ -334,15 +334,54 @@ profiles = {
         },
     },
 }
+# Valera requires nationality, expiry and issuing authority details in both PID formats.
+pid_namespace = "eu.europa.ec.eudi.pid.1"
+valera_configurations = {id: copy.deepcopy(configurations[id]) for id in ("pid-mdoc", "pid-sd-jwt")}
+valera_configurations["pid-mdoc"]["credential_metadata"]["claims"] += [
+    claim([pid_namespace, "nationality"], "Nationality"),
+    claim([pid_namespace, "expiry_date"], "Expiry date"),
+    claim([pid_namespace, "issuing_authority"], "Issuing authority"),
+    claim([pid_namespace, "issuing_country"], "Issuing country"),
+]
+valera_configurations["pid-sd-jwt"]["credential_metadata"]["claims"] += [
+    claim(["nationalities"], "Nationalities"),
+    claim(["date_of_expiry"], "Expiry date"),
+    claim(["issuing_authority"], "Issuing authority"),
+    claim(["issuing_country"], "Issuing country"),
+]
+valera_profiles = {id: copy.deepcopy(profiles[id]) for id in ("pid-mdoc", "pid-sd-jwt")}
+valera_profiles["pid-mdoc"]["credentialData"][pid_namespace].update({
+    "nationality": ["AT"],
+    "expiry_date": "2030-12-31",
+    "issuing_authority": "Demo PID Authority",
+    "issuing_country": "AT",
+})
+valera_profiles["pid-mdoc"]["mDocNameSpacesDataMappingConfig"][pid_namespace]["entriesConfigMap"]["expiry_date"] = {
+    "type": "string", "conversionType": "stringToFullDate",
+}
+sd_jwt_details = {
+    "nationalities": ["AT"],
+    "date_of_expiry": "2030-12-31",
+    "issuing_authority": "Demo PID Authority",
+    "issuing_country": "AT",
+}
+valera_profiles["pid-sd-jwt"]["credentialData"].update(sd_jwt_details)
+valera_profiles["pid-sd-jwt"]["selectiveDisclosure"]["fields"].update(
+    {name: {"sd": True} for name in sd_jwt_details}
+)
+valera_profiles["pid-sd-jwt"]["selectiveDisclosure"]["fields"]["nationalities"]["arrayChildren"] = {
+    "wildcard": {"sd": True},
+}
 json.dump({
     "configurations": configurations,
     "profiles": profiles,
+    "valera": {"configurations": valera_configurations, "profiles": valera_profiles},
     "kms": kms_id,
     "tokenKeyId": key_id,
 }, open(path, "w"))
 PY
 
-for issuer in eudi-reference france-identite d-you; do
+for issuer in eudi-reference france-identite d-you valera; do
   issuer_target="${root}.${issuer}"
   existing="$tmp/existing-${issuer}.json"
   existing_code="$(curl -sS -o "$existing" -w "%{http_code}" \
@@ -352,14 +391,28 @@ for issuer in eudi-reference france-identite d-you; do
   if [[ "$existing_code" != "200" ]]; then
     printf '{}' > "$existing"
   fi
-  issuer_body="$(python3 - "$tmp/issuers.json" "$issuer_target" "$issuer" "$existing" <<'PY'
+  if [[ "$issuer" == "valera" ]]; then
+    # Valera shares the EUDI Reference issuer's signing key and certificate when they are configured.
+    eudi_profile_code="$(curl -sS -o "$tmp/eudi-profile.json" -w "%{http_code}" \
+      -H "Authorization: Bearer ${ES_ADMIN_TOKEN}" \
+      -H "Accept: application/json" \
+      "${API_BASE}/v2/${eudi_target}.pid-mdoc/issuer-service-api/credentials/profiles" || true)"
+    if [[ "$eudi_profile_code" != "200" ]]; then
+      printf '{}' > "$tmp/eudi-profile.json"
+    fi
+  fi
+  issuer_body="$(python3 - "$tmp/issuers.json" "$issuer_target" "$issuer" "$existing" "$tmp/existing-eudi-reference.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
-target, issuer, existing_path = sys.argv[2:]
+target, issuer, existing_path, eudi_path = sys.argv[2:]
 existing = json.load(open(existing_path))
+if issuer == "valera" and not existing:
+    existing = json.load(open(eudi_path))
 configurations = data["configurations"]
 if issuer == "france-identite":
     configurations = {"pid-mdoc": configurations["pid-mdoc"]}
+elif issuer == "valera":
+    configurations = data["valera"]["configurations"]
 body = {
     "type": "issuer2",
     "_id": target,
@@ -380,14 +433,25 @@ PY
   request PUT "${API_BASE}/v2/${issuer_target}/issuer-service-api/configuration/update" "$update_body"
   if [[ "$issuer" == "france-identite" ]]; then
     profile_ids=(pid-mdoc)
+  elif [[ "$issuer" == "valera" ]]; then
+    profile_ids=(pid-mdoc pid-sd-jwt)
   else
     profile_ids=(pid-mdoc pid-sd-jwt mdl sca-payment)
   fi
   for profile in "${profile_ids[@]}"; do
-    profile_body="$(python3 - "$tmp/issuers.json" "$profile" <<'PY'
+    profile_body="$(python3 - "$tmp/issuers.json" "$profile" "$issuer" "$tmp/eudi-profile.json" <<'PY'
 import json, sys
-data = json.load(open(sys.argv[1]))
-print(json.dumps(data["profiles"][sys.argv[2]]))
+path, profile, issuer, eudi_path = sys.argv[1:]
+data = json.load(open(path))
+body = data["profiles"][profile]
+if issuer == "valera":
+    body = data["valera"]["profiles"][profile]
+    eudi = json.load(open(eudi_path))
+    if eudi.get("x5Chain"):
+        body = {**body, "issuerKeyId": eudi["issuerKeyId"], "x5Chain": eudi["x5Chain"]}
+    else:
+        print("Warning: the EUDI Reference issuer has no certificate, so Valera PIDs will have none.", file=sys.stderr)
+print(json.dumps(body))
 PY
 )"
     request POST "${API_BASE}/v2/${issuer_target}.${profile}/issuer-service-api/credentials/profiles" "$profile_body"
@@ -396,6 +460,7 @@ PY
     eudi-reference) eudi_target="$issuer_target" ;;
     france-identite) france_target="$issuer_target" ;;
     d-you) dyou_target="$issuer_target" ;;
+    valera) valera_target="$issuer_target" ;;
   esac
 done
 
@@ -404,4 +469,5 @@ NUXT_ES_BASE_URL=${API_BASE}
 NUXT_ES_EUDI_REF_ISSUER_TARGET=${eudi_target}
 NUXT_ES_FRANCE_IDENTITE_ISSUER_TARGET=${france_target}
 NUXT_ES_DYOU_ISSUER_TARGET=${dyou_target}
+NUXT_ES_VALERA_ISSUER_TARGET=${valera_target}
 EOF
