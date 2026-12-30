@@ -407,6 +407,20 @@ object Verifier2Service {
                                         "A wallet unable to encrypt may send a plain error with the requested state."
                                 }
                             }
+                            response {
+                                HttpStatusCode.OK to {
+                                    description = "The verifier processed the presentation or recorded a wallet error."
+                                    body<Map<String, String>>()
+                                }
+                                HttpStatusCode.BadRequest to {
+                                    description = "An invalid presentation, including an altered SD-JWT disclosure, returns invalid_request."
+                                    body<Map<String, String>>()
+                                }
+                                HttpStatusCode.ServiceUnavailable to {
+                                    description = "An unavailable verification dependency returns temporarily_unavailable."
+                                    body<Map<String, String>>()
+                                }
+                            }
                         }) { body ->
                         val sessionId = call.parameters.getOrFail(VERIFICATION_SESSION)
                         log.trace { "Received verification session response to session: $sessionId" }

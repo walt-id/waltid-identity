@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.decodeFromHexString
 import id.walt.mdoc.objects.document.Document
 import id.walt.credentials.CredentialParser
+import id.walt.credentials.UnreachableDisclosuresException
 import id.walt.cose.coseCompliantCbor
 import kotlin.time.TimeSource
 import kotlin.uuid.Uuid
@@ -955,9 +956,12 @@ internal fun Throwable.isInfrastructureFailure(): Boolean {
     var current: Throwable? = this
     val seen = mutableSetOf<Throwable>()
     while (current != null && seen.add(current)) {
-        val name = current::class.simpleName ?: ""
-        // Certificate decoders use CertIOException for malformed bytes, not a dependency outage.
-        if (name == "IOException" || INFRASTRUCTURE_FAILURE_MARKERS.any { name.contains(it, ignoreCase = true) }) return true
+        // "Unreachable" here refers to a missing disclosure digest in the signed payload (RFC 9901 §7.1).
+        if (current !is UnreachableDisclosuresException) {
+            val name = current::class.simpleName ?: ""
+            // Certificate decoders use CertIOException for malformed bytes, not a dependency outage.
+            if (name == "IOException" || INFRASTRUCTURE_FAILURE_MARKERS.any { name.contains(it, ignoreCase = true) }) return true
+        }
         current = current.cause
     }
     return false
