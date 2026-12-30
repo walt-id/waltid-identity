@@ -29,6 +29,11 @@ final class BuilderTests: XCTestCase {
         XCTAssertEqual(trust.value as? String, "0")
         let editor = app.buttons["Advanced request"]
         if !editor.isHittable { app.swipeUp() }
+        let channel = app.switches["verifier.preferL2cap"].firstMatch
+        XCTAssertTrue(channel.waitForExistence(timeout: 3))
+        XCTAssertEqual(channel.value as? String, "1")
+        channel.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(channel.value as? String, "0")
         editor.tap()
         XCTAssertTrue(app.navigationBars["Advanced request"].waitForExistence(timeout: 3))
         app.navigationBars.buttons.element(boundBy: 0).tap()

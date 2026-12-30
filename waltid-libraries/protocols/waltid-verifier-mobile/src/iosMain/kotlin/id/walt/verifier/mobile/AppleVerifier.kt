@@ -18,6 +18,9 @@ public fun copyVerifierData(bytes: ByteArray): NSData = if (bytes.isEmpty()) NSD
 /** Create an independent foreground reader using Core Bluetooth and Core NFC. */
 public fun createVerifier(): Verifier = MobileVerifier(IosReaderTransport())
 
+/** Use GATT only when the peer cannot reliably complete a stream transfer. */
+public fun createVerifier(preferL2cap: Boolean): Verifier = MobileVerifier(IosReaderTransport(preferL2cap))
+
 /** Completion owned by a single request. Late and duplicate callbacks have no effect. */
 public class AppleSigningCompletion internal constructor(private val result: CompletableDeferred<ByteArray?>) {
     /** Supply a raw ES256 signature, or null on signing failure. */

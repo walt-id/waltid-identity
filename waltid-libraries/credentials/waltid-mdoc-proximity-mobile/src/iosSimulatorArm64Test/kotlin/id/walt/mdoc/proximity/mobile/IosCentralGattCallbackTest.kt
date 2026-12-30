@@ -10,6 +10,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.bytestring.ByteString
 import platform.CoreBluetooth.CBCentralManager
+import platform.CoreBluetooth.CBCharacteristic
 import platform.CoreBluetooth.CBMutableService
 import platform.CoreBluetooth.CBPeripheral
 import platform.CoreBluetooth.CBUUID
@@ -22,6 +23,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class IosCentralGattCallbackTest {
+    @Test fun readerDiscoversTheHolderChannelEvenIfBothPsmCharacteristicsArePresent() = runTest(timeout = 10.seconds) {
+        val fixture = Fixture(BleGattService.MDOC, includeChannels = true)
+        val characteristics = fixture.connect(this)
+        assertEquals(BleGattUuid.MDOC_L2CAP_PSM, characteristics.psm?.UUID?.UUIDString?.lowercase())
+        fixture.session.close()
+    }
+
     @Test fun foreignPeripheralCannotInjectNotificationsOrDisconnectTheSelectedPeer() = runTest(timeout = 10.seconds) {
         for (profile in BleGattService.entries) {
             val fixture = Fixture(profile)
@@ -158,7 +166,7 @@ class IosCentralGattCallbackTest {
         fixture.session.close()
     }
 
-    private class Fixture(profile: BleGattService = BleGattService.READER) {
+    private class Fixture(profile: BleGattService = BleGattService.READER, includeChannels: Boolean = false) {
         private val uuid = BleServiceUuid.parse("00112233-4455-6677-8899-aabbccddeeff")
         lateinit var central: CBCentralManager
         val session = IosCentralGattSession(uuid, profile) { delegate -> WIDTestCentral(delegate)!!.also { central = it } }
@@ -168,10 +176,12 @@ class IosCentralGattCallbackTest {
         val output = WIDTestCharacteristic(CBUUID.UUIDWithString(profile.clientToServer), false)!!
         val ident = WIDTestCharacteristic(CBUUID.UUIDWithString(BleGattUuid.READER_IDENT), false)!!
         val service = CBMutableService(CBUUID.UUIDWithString(uuid.platformString()), true).apply {
-            setCharacteristics(listOfNotNull(state, data, output, ident.takeIf { profile == BleGattService.READER }))
+            val channels = if (includeChannels) listOf(BleGattUuid.MDOC_L2CAP_PSM, BleGattUuid.READER_L2CAP_PSM)
+                .map { WIDTestCharacteristic(CBUUID.UUIDWithString(it), false)!! } else emptyList()
+            setCharacteristics(listOfNotNull(state, data, output, ident.takeIf { profile == BleGattService.READER }) + channels)
         }
         init { WIDTestSetServices(peer, listOf(service)) }
-        suspend fun connect(scope: TestScope) {
+        suspend fun connect(scope: TestScope): BleReaderCharacteristics<CBCharacteristic> {
             val pending = scope.async { session.connectAndDiscover() }
             scope.runCurrent()
             central.delegate!!.centralManager(central, didDiscoverPeripheral = peer, advertisementData = emptyMap<Any?, Any>(), RSSI = NSNumber(1))
@@ -182,7 +192,7 @@ class IosCentralGattCallbackTest {
             scope.runCurrent()
             peer.delegate!!.peripheral(peer, didDiscoverCharacteristicsForService = service, error = null)
             scope.runCurrent()
-            pending.await()
+            return pending.await()
         }
     }
 }

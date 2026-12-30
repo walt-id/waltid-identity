@@ -28,6 +28,8 @@ The app keeps results in memory. It covers the interface while the scene is inac
 
 The timer shows the current step. Expand **Exchange timing** above the document details to see completed steps. It stays open as the result arrives and remains available after success or failure. The time until the first wallet data includes the holder’s decision and any wait for the first Bluetooth packet. Short steps can be combined when the app receives several updates at once. The app keeps these measurements in memory and clears them with the exchange.
 
+The result or error shows the selected channel and reader role. The byte count includes framing. The transfer time runs from the first read to the assembled message or a failed read. L2CAP stream reads can span multiple radio packets. For incomplete streams, the app shows the expected frame size once the length prefix is valid. Switch off **Settings → Prefer L2CAP** to try the same request over GATT on the next exchange.
+
 For a slow driving licence presentation, repeat the same request with the optional portrait removed under **Settings → Advanced request**. Compare Bluetooth transfer and document checks separately. Keep the devices nearby after either QR or NFC engagement. A tap sets up the connection and the response travels over Bluetooth.
 
 ## Optional synthetic two-device fixture

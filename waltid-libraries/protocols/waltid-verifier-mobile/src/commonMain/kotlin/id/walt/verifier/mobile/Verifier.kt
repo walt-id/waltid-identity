@@ -16,6 +16,7 @@ import id.walt.mdoc.proximity.ReaderProtocolIssue
 import id.walt.mdoc.proximity.ReaderResult
 import id.walt.mdoc.proximity.ReaderSigningException
 import id.walt.mdoc.proximity.ReaderVerdict
+import id.walt.mdoc.proximity.mobile.ReaderBleConnection
 import id.walt.mdoc.proximity.mobile.ReaderEngagement
 import id.walt.mdoc.proximity.mobile.ReaderTransport
 import kotlinx.coroutines.CancellationException
@@ -37,6 +38,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
+import kotlin.time.TimeSource
 
 /** Owns one live exchange at a time. Create with the platform createVerifier factory. */
 public interface Verifier {
@@ -147,6 +149,7 @@ private class LiveSession(
     }
     private val response = MutableStateFlow<Prompt?>(null)
     private lateinit var job: Job
+    private var transferSummary: String? = null
 
     fun finish(terminal: ProximityVerificationState) {
         current.value = terminal
@@ -185,7 +188,13 @@ private class LiveSession(
             } finally {
                 withContext(NonCancellable) {
                     response.value = null
-                    onTerminal(terminal)
+                    val summary = transferSummary
+                    onTerminal(if (summary == null || terminal.phase == VerificationPhase.CANCELLED) terminal else
+                        ProximityVerificationState(
+                            terminal.phase, listOfNotNull(terminal.message, summary).joinToString("\n"),
+                            terminal.result, terminal.failure,
+                        )
+                    )
                 }
             }
         }
@@ -276,8 +285,25 @@ private class LiveSession(
         val bytes = input.deviceEngagement
         val handover = input.handover
         val connection = transport.connect(input, central, peripheral)
+        val ble = connection as? ReaderBleConnection
+        val link = ble?.let {
+            val role = if (it.readerIsCentral) "reader central" else "reader peripheral"
+            val bearer = if (it.usesL2cap) "L2CAP" else "GATT"
+            "$bearer · $role"
+        }
+        var firstRead: TimeSource.Monotonic.ValueTimeMark? = null
         // run takes ownership of the connection, including on failure and cancellation.
         val result = engine.run(bytes, handover, connection) { progress ->
+            if (progress == ReaderProgress.RECEIVING_RESPONSE) firstRead = TimeSource.Monotonic.markNow()
+            if (ble != null && transferSummary == null &&
+                (progress == ReaderProgress.DECODING_RESPONSE || progress == ReaderProgress.CLOSING)
+            ) {
+                val elapsed = firstRead?.elapsedNow()?.inWholeMilliseconds
+                val unit = if (ble.usesL2cap) "stream reads" else "GATT packets"
+                val expected = ble.incompleteFrameBytes?.let { " of $it" }.orEmpty()
+                transferSummary = "$link · ${ble.receivedBytes}$expected bytes · ${ble.readCount} $unit" +
+                    (elapsed?.let { " · $it ms" } ?: "")
+            }
             val phase = when (progress) {
                 ReaderProgress.SENDING_REQUEST -> VerificationPhase.SENDING_REQUEST
                 ReaderProgress.AWAITING_RESPONSE -> VerificationPhase.AWAITING_RESPONSE
@@ -289,7 +315,8 @@ private class LiveSession(
             }
             val message = when (progress) {
                 ReaderProgress.AWAITING_RESPONSE -> "Approve sharing in the wallet. If you already approved, keep both phones nearby while the transfer starts."
-                ReaderProgress.RECEIVING_RESPONSE -> "Keep both phones nearby until the transfer finishes, even if the wallet says it’s done."
+                ReaderProgress.RECEIVING_RESPONSE -> link?.let { "$it\n" }.orEmpty() +
+                    "Keep both phones nearby until the transfer finishes, even if the wallet says it’s done."
                 ReaderProgress.CHECKING_STATUS -> "The issuer’s status service may require an internet connection."
                 else -> null
             }

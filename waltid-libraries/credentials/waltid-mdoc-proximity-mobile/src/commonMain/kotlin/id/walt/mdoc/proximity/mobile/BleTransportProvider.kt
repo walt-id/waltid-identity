@@ -332,6 +332,11 @@ internal class BleMessageConnection(
     private val maximumMessageBytes = maximumMessageBytes
     private var closed = false
     private var readerWritePending = false
+    internal var receivedBytes = 0L
+        private set
+    internal var readCount = 0
+        private set
+    internal val incompleteFrameBytes: Long? get() = l2capDecoder.incompleteFrameBytes
     private val closure = CompletableDeferred<ProximityCloseReason>()
 
     init {
@@ -392,22 +397,25 @@ internal class BleMessageConnection(
                     terminate(ProximityCloseReason.PEER_DISCONNECTED)
                     return null
                 }
-                if (timeout == Duration.INFINITE) onFirstFragment()
-                timeout = BLE_INACTIVITY_TIMEOUT
                 val bytes = result.getOrThrow()
+                if (reader) {
+                    receivedBytes += bytes.size
+                    readCount++
+                    if (timeout == Duration.INFINITE) onFirstFragment()
+                }
+                timeout = BLE_INACTIVITY_TIMEOUT
                 try {
-                    when (raw.bearer) {
-                        BleRawBearer.GATT -> gattCodec.decode(bytes)?.let {
-                            // The single-exchange reader's request reached the holder. Only a
-                            // subsequent outbound termination needs time to drain before close.
-                            if (reader) closeMutex.withLock { readerWritePending = false }
-                            return it
-                        }
+                    val message = when (raw.bearer) {
+                        BleRawBearer.GATT -> gattCodec.decode(bytes)
                         BleRawBearer.L2CAP -> {
                             decodedL2cap.addAll(l2capDecoder.feed(bytes))
-                            decodedL2cap.removeFirstOrNull()?.let { return it }
+                            decodedL2cap.removeFirstOrNull()
                         }
-                    }
+                    } ?: continue
+                    // The reader request reached the holder. Only a subsequent outbound
+                    // termination needs time to drain before close.
+                    if (reader) closeMutex.withLock { readerWritePending = false }
+                    return message
                 } catch (failure: ProximityException) {
                     if (failure.error is ProximityError.Protocol) terminate(ProximityCloseReason.PROTOCOL_ERROR)
                     throw failure

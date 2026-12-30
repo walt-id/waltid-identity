@@ -21,7 +21,7 @@ import kotlinx.serialization.cbor.CborElement
 import kotlinx.serialization.decodeFromByteArray
 import kotlin.io.encoding.Base64
 
-/** Reader-side conventional engagement and BLE GATT. All role flags describe the reader. */
+/** Reader-side conventional engagement and BLE retrieval. All role flags describe the reader. */
 public interface ReaderTransport {
     /** Checks all requested facilities without enabling a radio or requesting permission. */
     public suspend fun unavailableReason(nfc: Boolean, central: Boolean, peripheral: Boolean): ProximityError?
@@ -96,15 +96,34 @@ internal fun ReaderEngagement.endpoint(central: Boolean, peripheral: Boolean): R
     throw ProximityException(ProximityError.Capability("ble_no_common_role", "No compatible BLE role was offered"))
 }
 
+/** Metadata for the exchange owner. Read on the receiving coroutine, including after a partial response. */
+public interface ReaderBleConnection : ReaderResponseConnection {
+    /** True when the reader connected to a service hosted by the wallet. */
+    public val readerIsCentral: Boolean
+    /** Actual bearer after negotiation, including fallback. */
+    public val usesL2cap: Boolean
+    /** Encrypted bytes read, including BLE message framing. */
+    public val receivedBytes: Long
+    /** Total expected bytes, including the length prefix, if this L2CAP frame was cut short. */
+    public val incompleteFrameBytes: Long?
+    /** GATT characteristic values or L2CAP stream reads, excluding connection setup. */
+    public val readCount: Int
+}
+
 internal suspend fun connectReader(
     prepare: suspend (CoroutineScope) -> BlePreparedPlatformRole,
 ): ProximityConnection {
     val role = prepare(CoroutineScope(currentCoroutineContext()))
     try {
-        val connection = BleMessageConnection(
-            role.awaitConnection(), MdocProximityLimits().maximumSessionMessageBytes, reader = true,
-        )
-        return object : ReaderResponseConnection, ProximityConnection by connection {
+        val raw = role.awaitConnection()
+        val connection = BleMessageConnection(raw, MdocProximityLimits().maximumSessionMessageBytes, reader = true)
+        return object : ReaderBleConnection, ProximityConnection by connection {
+            override val readerIsCentral = role.role == BlePlatformRole.CENTRAL_CLIENT
+            override val usesL2cap = raw.bearer == BleRawBearer.L2CAP
+            override val receivedBytes get() = connection.receivedBytes
+            override val incompleteFrameBytes get() = connection.incompleteFrameBytes
+            override val readCount get() = connection.readCount
+
             override suspend fun receiveResponse(onFirstFragment: () -> Unit): ByteString? =
                 connection.receiveResponse(onFirstFragment)
 

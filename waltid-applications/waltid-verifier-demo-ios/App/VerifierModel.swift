@@ -46,6 +46,7 @@ final class VerifierModel: ObservableObject {
     @Published var signed = false
     @Published var central = true
     @Published var peripheral = true
+    @Published var preferL2cap = true
     @Published var policies = VerificationPolicy.defaults
     @Published private(set) var state: ProximityVerificationState?
     @Published private(set) var busy = false
@@ -95,7 +96,7 @@ final class VerifierModel: ObservableObject {
 
     private func begin(_ method: Engagement) {
         work = Task {
-            let verifier = Verifier()
+            let verifier = Verifier(preferL2cap: preferL2cap)
             do {
                 try Task.checkCancellation()
                 let identity = signed ? try ReaderIdentity(chain: certificates(chain), privateKey: DemoReaderKey.load()) : nil

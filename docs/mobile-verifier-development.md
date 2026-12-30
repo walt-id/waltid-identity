@@ -2,7 +2,8 @@
 
 The reader runs locally and keeps one exchange in memory. Use a holder on a
 second device. The reader scans the holder's QR or taps it for conventional
-NFC handover, then retrieves over BLE GATT.
+NFC handover, then retrieves over Bluetooth. The iOS reader prefers L2CAP when
+available and supports GATT fallback. The Android reader uses GATT.
 
 The [wallet changes](https://github.com/walt-id/waltid-identity/pull/2663)
 own Android tap routing and response delivery on both platforms. The reader
@@ -331,7 +332,7 @@ during review and successful retry. Inspect the signed reader identity on the
 holder. Distinguish injected QR from a real camera scan and a synthetic SDK host
 from an installed wallet. Keep evidence private and redact all session data.
 
-Direct NFC retrieval, L2CAP, Wi-Fi Aware, provisional NFCv2, server verification
+Direct NFC retrieval, Wi-Fi Aware, provisional NFCv2, server verification
 and managed trust-list distribution fall outside this reader profile.
 
 ### Subsequent physical review

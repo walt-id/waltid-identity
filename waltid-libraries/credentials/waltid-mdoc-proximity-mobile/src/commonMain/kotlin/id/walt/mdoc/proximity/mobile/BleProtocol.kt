@@ -203,6 +203,9 @@ internal class BleL2capMessageDecoder(private val maximumMessageBytes: Int) {
     }
 
     fun hasIncompleteFrame(): Boolean = headerBytes != 0 || payload != null
+
+    // Only report a declared size once the complete length prefix has passed the limit check.
+    val incompleteFrameBytes: Long? get() = payload?.let { it.size.toLong() + header.size }
 }
 
 private class GrowingByteBuffer(private val maximumSize: Int) {
@@ -237,7 +240,9 @@ private fun messageTooLarge(actual: Long, maximum: Int) = protocolFailure(
 private fun protocolFailure(code: String, message: String) = ProximityException(ProximityError.Protocol(code, message))
 
 /** UUIDs follow the actor hosting the GATT service, independently of which phone scans. */
-internal enum class BleGattService(val state: String, val clientToServer: String, val serverToClient: String) {
-    MDOC(BleGattUuid.MDOC_STATE, BleGattUuid.MDOC_CLIENT_TO_SERVER, BleGattUuid.MDOC_SERVER_TO_CLIENT),
-    READER(BleGattUuid.READER_STATE, BleGattUuid.READER_CLIENT_TO_SERVER, BleGattUuid.READER_SERVER_TO_CLIENT),
+internal enum class BleGattService(
+    val state: String, val clientToServer: String, val serverToClient: String, val l2capPsm: String,
+) {
+    MDOC(BleGattUuid.MDOC_STATE, BleGattUuid.MDOC_CLIENT_TO_SERVER, BleGattUuid.MDOC_SERVER_TO_CLIENT, BleGattUuid.MDOC_L2CAP_PSM),
+    READER(BleGattUuid.READER_STATE, BleGattUuid.READER_CLIENT_TO_SERVER, BleGattUuid.READER_SERVER_TO_CLIENT, BleGattUuid.READER_L2CAP_PSM),
 }

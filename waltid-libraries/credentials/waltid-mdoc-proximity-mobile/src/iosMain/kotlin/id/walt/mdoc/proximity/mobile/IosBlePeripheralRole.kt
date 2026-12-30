@@ -179,10 +179,14 @@ internal class IosBlePeripheralRole internal constructor(
             didOpenL2CAPChannel: CBL2CAPChannel?,
             error: NSError?,
         ) {
-            if (error != null || didOpenL2CAPChannel == null) return
+            if (didOpenL2CAPChannel == null) return
             val controlPeer = activeCentral.value
             val l2capPeer = didOpenL2CAPChannel.peer
-            if (controlPeer != null && (l2capPeer == null || controlPeer.identifier != l2capPeer.identifier)) {
+            // Reject late channels before giving them an onClose that can release the selected session.
+            if (error != null || closed.value || connection.isCompleted ||
+                didOpenL2CAPChannel.PSM.toUInt() != l2capPsm ||
+                (controlPeer != null && (l2capPeer == null || controlPeer.identifier != l2capPeer.identifier))
+            ) {
                 didOpenL2CAPChannel.inputStream?.close()
                 didOpenL2CAPChannel.outputStream?.close()
                 return
@@ -191,8 +195,9 @@ internal class IosBlePeripheralRole internal constructor(
                 closeFromConnection(ProximityCloseReason.PEER_DISCONNECTED)
             }
             if (activeConnection.compareAndSet(null, raw) && connection.complete(raw)) {
+                // CoreBluetooth closes existing streams when their PSM is unpublished.
+                // Stop discovery now and unpublish during connection teardown.
                 manager.stopAdvertising()
-                unpublishL2cap()
             } else {
                 activeConnection.compareAndSet(raw, null)
                 raw.close(ProximityCloseReason.LOST_RACE)
@@ -234,7 +239,7 @@ internal class IosBlePeripheralRole internal constructor(
         )
         psmCharacteristic = l2capPsm?.let { psm ->
             CBMutableCharacteristic(
-                type = CBUUID.UUIDWithString(BleGattUuid.MDOC_L2CAP_PSM),
+                type = CBUUID.UUIDWithString(profile.l2capPsm),
                 properties = CBCharacteristicPropertyRead,
                 value = BlePsmCodec.encode(psm).toNSData(),
                 permissions = CBAttributePermissionsReadable,

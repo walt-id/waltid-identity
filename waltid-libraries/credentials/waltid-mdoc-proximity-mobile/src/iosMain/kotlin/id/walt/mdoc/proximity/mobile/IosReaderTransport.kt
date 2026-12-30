@@ -29,7 +29,10 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** CoreBluetooth and Core NFC tag reader. The host supplies usage descriptions and TAG entitlement. */
-public class IosReaderTransport : ReaderTransport {
+public class IosReaderTransport(private val preferL2cap: Boolean) : ReaderTransport {
+    /** Prefer a stream when the wallet supports it. */
+    public constructor() : this(true)
+
     override suspend fun unavailableReason(nfc: Boolean, central: Boolean, peripheral: Boolean): ProximityError? {
         if (nfc) nfcProblem()?.let { return it }
         if (usageMissing("NSBluetoothAlwaysUsageDescription")) {
@@ -67,8 +70,10 @@ public class IosReaderTransport : ReaderTransport {
         return connectReader { scope ->
             withContext(Dispatchers.Main) {
                 when (endpoint.role) {
-                    BlePlatformRole.CENTRAL_CLIENT -> IosBleCentralRole(endpoint.uuid, null, false, scope)
-                    BlePlatformRole.PERIPHERAL_SERVER -> IosBlePeripheralRole.create(endpoint.uuid, false, scope, engagement.ident)
+                    BlePlatformRole.CENTRAL_CLIENT ->
+                        IosBleCentralRole(endpoint.uuid, null, preferL2cap, scope)
+                    BlePlatformRole.PERIPHERAL_SERVER ->
+                        IosBlePeripheralRole.create(endpoint.uuid, preferL2cap, scope, engagement.ident)
                 }
             }
         }

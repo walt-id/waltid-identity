@@ -3,12 +3,17 @@ import Foundation
 
 /// Owns at most one live verification. Call close when the host is dismissed.
 public actor Verifier {
-    private let core = AppleVerifierKt.createVerifier()
+    private let core: any VerifierCore.Verifier
     private var closed = false
     private var starting = false
     private var active: ProximityVerificationSession?
 
-    public init() {}
+    public init() { core = AppleVerifierKt.createVerifier() }
+
+    /// Set to false for GATT-only exchanges with wallets that close streams early.
+    public init(preferL2cap: Bool) {
+        core = AppleVerifierKt.createVerifier(preferL2cap: preferL2cap)
+    }
 
     public func capabilities(configuration: ProximityVerificationConfiguration) async throws -> ProximityVerificationCapabilities {
         guard !closed else { throw VerifierError.closed }

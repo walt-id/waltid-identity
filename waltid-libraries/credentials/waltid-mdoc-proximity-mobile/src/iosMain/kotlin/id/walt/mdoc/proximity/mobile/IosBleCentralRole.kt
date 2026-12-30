@@ -303,7 +303,7 @@ internal class IosCentralGattSession(
             clientToServer = required(profile.clientToServer),
             serverToClient = required(profile.serverToClient),
             ident = if (profile == BleGattService.READER) required(BleGattUuid.READER_IDENT) else null,
-            psm = available.singleOrNull { it.UUID.UUIDString.equals(BleGattUuid.READER_L2CAP_PSM, ignoreCase = true) },
+            psm = available.singleOrNull { it.UUID.UUIDString.equals(profile.l2capPsm, ignoreCase = true) },
         )
     }
 

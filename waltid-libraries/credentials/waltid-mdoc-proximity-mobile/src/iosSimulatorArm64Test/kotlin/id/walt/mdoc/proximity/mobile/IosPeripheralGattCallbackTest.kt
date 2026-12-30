@@ -24,6 +24,58 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class IosPeripheralGattCallbackTest {
+    @Test fun acceptingAStreamKeepsItsChannelPublishedUntilTheSelectedConnectionCloses() = onSimulator {
+        val fixture = Fixture(backgroundScope, ByteArray(16), preferL2cap = true)
+        fixture.role.start()
+        val manager = fixture.manager
+        val first = WIDTestChannel(fixture.peer, byteArrayOf(1).toNSData())!!
+        manager.delegate!!.peripheralManager(manager, didOpenL2CAPChannel = first, error = null)
+        val selected = fixture.role.awaitConnection()
+        assertEquals(0uL, WIDTestUnpublishCount(manager))
+        val extra = WIDTestChannel(WIDTestReaderCentral()!!, byteArrayOf(2).toNSData())!!
+        manager.delegate!!.peripheralManager(manager, didOpenL2CAPChannel = extra, error = null)
+        runCurrent()
+        assertEquals(0uL, WIDTestUnpublishCount(manager))
+        assertEquals(0uL, WIDTestRemoveServicesCount(manager))
+        assertContentEquals(byteArrayOf(1), selected.incoming.receive())
+        selected.close(ProximityCloseReason.COMPLETED)
+        fixture.role.close(ProximityCloseReason.COMPLETED)
+        runCurrent()
+        assertEquals(1uL, WIDTestUnpublishCount(manager))
+        assertEquals(1uL, WIDTestRemoveServicesCount(manager))
+    }
+
+    @Test fun readerDrainsTheLastStreamBytesAfterTheWalletCloses() = onSimulator {
+        val fixture = Fixture(backgroundScope, ByteArray(16), preferL2cap = true)
+        fixture.role.start()
+        val document = ByteString(ByteArray(48 * 1024) { it.toByte() })
+        val frame = BleL2capMessageCodec.encode(document, document.size)
+        val channel = WIDTestChannel(fixture.peer, frame.toNSData())!!
+        fixture.manager.delegate!!.peripheralManager(fixture.manager, didOpenL2CAPChannel = channel, error = null)
+        val raw = fixture.role.awaitConnection()
+        assertEquals(BleRawBearer.L2CAP, raw.bearer)
+        val reader = BleMessageConnection(raw, document.size, reader = true)
+        // Wait for EOF to test draining queued chunks after a fast sender disconnects.
+        assertEquals(ProximityCloseReason.PEER_DISCONNECTED, reader.awaitClosed())
+        assertEquals(document, reader.receive())
+        assertTrue(reader.readCount > 1)
+        reader.close(ProximityCloseReason.COMPLETED)
+        runCurrent()
+        assertEquals(1uL, WIDTestRemoveServicesCount(fixture.manager))
+    }
+
+    @Test fun readerAdvertisesItsChannelUnderTheReaderUuidAndStillAcceptsGattStart() = onSimulator {
+        val fixture = Fixture(backgroundScope, ByteArray(16), preferL2cap = true)
+        val fallback = fixture.connect()
+        val published = WIDTestPublishedService(fixture.manager)!!.characteristics!!
+            .filterIsInstance<CBCharacteristic>().associateBy { it.UUID.UUIDString.lowercase() }
+        assertTrue(BleGattUuid.MDOC_L2CAP_PSM !in published)
+        assertContentEquals(byteArrayOf(0, 0, 0, 0x85.toByte()),
+            published.getValue(BleGattUuid.READER_L2CAP_PSM).value!!.toByteArray())
+        assertEquals(BleRawBearer.GATT, fallback.bearer)
+        fallback.close(ProximityCloseReason.COMPLETED)
+    }
+
     @Test fun backpressurePreservesExactPacketOrderAndCancellationDisposesOnce() = onSimulator {
         val fixture = Fixture(backgroundScope)
         val raw = fixture.connect()
@@ -168,10 +220,10 @@ class IosPeripheralGattCallbackTest {
         raw.close(ProximityCloseReason.COMPLETED)
     }
 
-    private class Fixture(scope: CoroutineScope, ident: ByteArray? = null) {
+    private class Fixture(scope: CoroutineScope, ident: ByteArray? = null, preferL2cap: Boolean = false) {
         lateinit var manager: CBPeripheralManager
         val peer = WIDTestReaderCentral()!!
-        val role = IosBlePeripheralRole(BleServiceUuid.parse("00112233-4455-6677-8899-aabbccddeeff"), false, scope, ident) {
+        val role = IosBlePeripheralRole(BleServiceUuid.parse("00112233-4455-6677-8899-aabbccddeeff"), preferL2cap, scope, ident) {
             WIDTestPeripheralManager(it)!!.also { manager = it }
         }
         suspend fun connect(): BleRawConnection {

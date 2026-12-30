@@ -25,8 +25,11 @@ qualification remain separate from compilation, unit tests and API availability.
 ## Reader transport
 
 Reader integrations normally use the [mobile verifier SDK](../../protocols/waltid-verifier-mobile/README.md).
-Its transport uses conventional QR or Type 4 Tag NFC engagement followed by BLE GATT.
-Direct NFC retrieval, NFCv2, L2CAP and Wi-Fi Aware remain holder-only in this library.
+Its transport uses conventional QR or Type 4 Tag NFC engagement followed by Bluetooth.
+The iOS reader prefers L2CAP when both peers support it. A central reads the
+holder's channel number and a peripheral publishes the reader's channel number.
+GATT remains available before a bearer is selected. The Android reader uses GATT.
+Direct NFC retrieval, NFCv2 and Wi-Fi Aware remain holder-only in this library.
 These implementation paths require separate physical qualification.
 
 * Pass holder QR text to `ReaderEngagement.fromQr`, or call `ReaderTransport.readNfc`.
@@ -38,6 +41,10 @@ These implementation paths require separate physical qualification.
   select reader central when offered. A single selection prevents crossed
   connections and discovery of the reader's own static NFC service. As peripheral/server
   it publishes the reader characteristics including Ident derived from EDeviceKeyBytes.
+* On iOS the peripheral stops advertising after accepting a stream. The channel
+  stays published through the exchange because unpublishing also closes active
+  streams. A later incoming channel is closed independently. A GATT selection
+  can retire an unused L2CAP listener immediately.
 * Run `connect` and the exchange in one bounded session coroutine. Always close the
   connection. The session deadline covers waiting for holder consent. A separate
   inactivity deadline applies once a fragmented message starts arriving.

@@ -229,9 +229,15 @@ private struct SettingsView: View {
                     TextField("Reader chain (PEM)", text: $model.chain, axis: .vertical).lineLimit(1...5)
                 }
             }
-            Section("Bluetooth reader roles") {
+            Section {
                 Toggle("Central", isOn: $model.central)
                 Toggle("Peripheral", isOn: $model.peripheral)
+                Toggle("Prefer L2CAP", isOn: $model.preferL2cap)
+                    .accessibilityIdentifier("verifier.preferL2cap")
+            } header: {
+                Text("Bluetooth reader roles")
+            } footer: {
+                Text("Turn off Prefer L2CAP to use GATT for the next exchange. Both QR and NFC use Bluetooth to receive the document.")
             }
             Section {
                 NavigationLink("Advanced request") { RequestEditor(model: model) }

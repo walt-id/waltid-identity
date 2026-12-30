@@ -480,6 +480,46 @@ class BleTransportProviderTest {
     }
 
     @Test
+    fun `partial L2CAP response reports received and declared frame sizes and never discloses content`() = runTest {
+        val raw = FakeRawConnection(BleRawBearer.L2CAP, null)
+        val role = FakePreparedRole(BlePlatformRole.CENTRAL_CLIENT).also { it.connection.complete(raw) }
+        val connection = connectReader { role } as ReaderBleConnection
+        val frame = BleL2capMessageCodec.encode(ByteString(ByteArray(7_744)), 8_192)
+        assertNull(connection.incompleteFrameBytes)
+        repeat(4) { read -> raw.incomingPackets.send(frame.copyOfRange(read * 1_251, (read + 1) * 1_251)) }
+        raw.incomingPackets.close()
+        val failure = assertFailsWith<ProximityException> { connection.receive() }
+        assertEquals("truncated_ble_message", failure.error.code)
+        assertEquals(5_004L, connection.receivedBytes)
+        assertEquals(4, connection.readCount)
+        assertEquals(7_748L, connection.incompleteFrameBytes)
+        connection.close(ProximityCloseReason.PROTOCOL_ERROR)
+    }
+
+    @Test
+    fun `reader reassembles a fragmented L2CAP response and closes without a spurious drain`() = runTest {
+        val raw = FakeRawConnection(BleRawBearer.L2CAP, null)
+        val role = FakePreparedRole(BlePlatformRole.PERIPHERAL_SERVER).also { it.connection.complete(raw) }
+        val connection = connectReader { role } as ReaderBleConnection
+        connection.send(ByteString(byteArrayOf(1)))
+        val document = ByteString(ByteArray(8_169) { it.toByte() })
+        val bytes = BleL2capMessageCodec.encode(document, 16_384)
+        raw.incomingPackets.send(bytes.copyOfRange(0, 2))
+        raw.incomingPackets.send(bytes.copyOfRange(2, 1024))
+        raw.incomingPackets.send(bytes.copyOfRange(1024, bytes.size))
+        var receipts = 0
+        assertEquals(document, connection.receiveResponse { receipts++ })
+        assertEquals(1, receipts)
+        assertTrue(connection.usesL2cap)
+        assertFalse(connection.readerIsCentral)
+        assertEquals(3, connection.readCount)
+        assertEquals(bytes.size.toLong(), connection.receivedBytes)
+        connection.close(ProximityCloseReason.COMPLETED)
+        assertEquals(0L, testScheduler.currentTime)
+        assertEquals(listOf(ProximityCloseReason.COMPLETED), role.closeReasons)
+    }
+
+    @Test
     fun `reader allows consent then drains a final response after peer termination without writing a second End`() = runTest {
         val raw = FakeRawConnection(BleRawBearer.GATT, 20)
         val role = FakePreparedRole(BlePlatformRole.CENTRAL_CLIENT).also { it.connection.complete(raw) }
@@ -511,6 +551,9 @@ class BleTransportProviderTest {
             if (end) raw.incomingPackets.close()
             val failure = assertFailsWith<ProximityException> { connection.receive() }
             assertEquals(if (end) "truncated_ble_message" else "ble_inactivity_timeout", failure.error.code)
+            assertEquals(2L, (connection as ReaderBleConnection).receivedBytes)
+            assertEquals(1, connection.readCount)
+            assertFalse(connection.usesL2cap)
             assertEquals(if (end) 0L else 30_000L, testScheduler.currentTime - started)
             connection.close(ProximityCloseReason.CANCELLED)
         }

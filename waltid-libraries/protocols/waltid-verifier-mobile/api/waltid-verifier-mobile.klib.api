@@ -348,3 +348,4 @@ final class id.walt.verifier.mobile/VerifiedElement { // id.walt.verifier.mobile
 final fun id.walt.verifier.mobile/bridgedReaderIdentity(kotlin.collections/List<kotlin/ByteArray>, id.walt.verifier.mobile/AppleReaderSigner): id.walt.verifier.mobile/ReaderIdentity // id.walt.verifier.mobile/bridgedReaderIdentity|bridgedReaderIdentity(kotlin.collections.List<kotlin.ByteArray>;id.walt.verifier.mobile.AppleReaderSigner){}[0]
 final fun id.walt.verifier.mobile/copyVerifierData(kotlin/ByteArray): platform.Foundation/NSData // id.walt.verifier.mobile/copyVerifierData|copyVerifierData(kotlin.ByteArray){}[0]
 final fun id.walt.verifier.mobile/createVerifier(): id.walt.verifier.mobile/Verifier // id.walt.verifier.mobile/createVerifier|createVerifier(){}[0]
+final fun id.walt.verifier.mobile/createVerifier(kotlin/Boolean): id.walt.verifier.mobile/Verifier // id.walt.verifier.mobile/createVerifier|createVerifier(kotlin.Boolean){}[0]

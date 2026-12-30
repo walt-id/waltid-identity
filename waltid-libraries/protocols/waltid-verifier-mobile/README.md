@@ -1,6 +1,6 @@
 # Module waltid-verifier-mobile
 
-A foreground mdoc reader that works offline by default for Android and iOS. The SDK accepts a holder QR or reads conventional NFC handover and retrieves over BLE GATT. Applications own prompts, camera UI, trust provisioning and the access decision. No wallet account, server or credential database is required.
+A foreground mdoc reader that works offline by default for Android and iOS. The SDK accepts a holder QR or reads conventional NFC handover and retrieves over Bluetooth. The iOS reader prefers L2CAP when available. Both platforms support GATT. Applications own prompts, camera UI, trust provisioning and the access decision. No wallet account, server or credential database is required.
 
 ## Integration
 
