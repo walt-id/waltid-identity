@@ -375,7 +375,9 @@ print(json.dumps(body))
 PY
 )"
   request POST "${API_BASE}/v1/${issuer_target}/resource-api/services/create" "$issuer_body"
-  request PUT "${API_BASE}/v2/${issuer_target}/issuer-service-api/configuration/update" "$issuer_body"
+  # The update endpoint rejects the service type that creation requires.
+  update_body="$(python3 -c 'import json, sys; body = json.load(sys.stdin); del body["type"]; print(json.dumps(body))' <<< "$issuer_body")"
+  request PUT "${API_BASE}/v2/${issuer_target}/issuer-service-api/configuration/update" "$update_body"
   if [[ "$issuer" == "france-identite" ]]; then
     profile_ids=(pid-mdoc)
   else
