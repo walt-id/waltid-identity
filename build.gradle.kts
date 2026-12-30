@@ -14,6 +14,7 @@ plugins {
     id("waltid.licensereport") apply false
     alias(identityLibs.plugins.google.services) apply false
     id("waltid.kotlin-warnings")
+    id("waltid.coverage")
 }
 
 // License reporting resolves every runtime classpath and downloads every POM in the parent

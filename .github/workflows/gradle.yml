@@ -187,10 +187,18 @@ jobs:
         if: ${{ !inputs.cacheless }}
         run: |
           set -o pipefail
-          ./gradlew build allTests -PskipLiveConformance=true --continue --console=plain --warning-mode=summary | tee "$RUNNER_TEMP/gradle-build.log"
+          coverage=()
+          # Unified Build and Identity are checked out separately; without support in both, the build runs as before.
+          # This repository is public: the report must cover Identity only.
+          if bash waltid-identity/.github/scripts/ci/coverage-supported.sh; then
+            coverage=(:koverXmlReport -Pwaltid.coverage=true -Pwaltid.coverage.report-root=waltid-identity)
+          fi
+          ./gradlew build allTests "${coverage[@]}" -PskipLiveConformance=true --continue --console=plain --warning-mode=summary | tee "$RUNNER_TEMP/gradle-build.log"
         env:
           CI: "true"
           SKIP_LIVE_CONFORMANCE: "true"
+          # The Enterprise integration tests outgrow Gradle's 512 MB default when Kover instruments them.
+          TEST_MAX_HEAP_SIZE: "2g"
           # Already installed serially above; leaving this on would reintroduce the dpkg race.
           PLAYWRIGHT_INSTALL_WITH_DEPS: "false"
           MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
@@ -201,10 +209,17 @@ jobs:
         if: ${{ inputs.cacheless }}
         run: |
           set -o pipefail
-          ./gradlew clean cleanAllTests build allTests -PskipLiveConformance=true --rerun-tasks --no-daemon --continue --console=plain --warning-mode=summary | tee "$RUNNER_TEMP/gradle-build.log"
+          coverage=()
+          # Unified Build and Identity are checked out separately; without support in both, the build runs as before.
+          # This repository is public: the report must cover Identity only.
+          if bash waltid-identity/.github/scripts/ci/coverage-supported.sh; then
+            coverage=(:koverXmlReport -Pwaltid.coverage=true -Pwaltid.coverage.report-root=waltid-identity)
+          fi
+          ./gradlew clean cleanAllTests build allTests "${coverage[@]}" -PskipLiveConformance=true --rerun-tasks --no-daemon --continue --console=plain --warning-mode=summary | tee "$RUNNER_TEMP/gradle-build.log"
         env:
           CI: "true"
           SKIP_LIVE_CONFORMANCE: "true"
+          TEST_MAX_HEAP_SIZE: "2g"
           PLAYWRIGHT_INSTALL_WITH_DEPS: "false"
           MAVEN_USERNAME: ${{ secrets.MAVEN_USERNAME }}
           MAVEN_PASSWORD: ${{ secrets.MAVEN_PASSWORD }}
@@ -243,6 +258,15 @@ jobs:
             swapon --show || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Kover instruments the JVM tests of the build above (waltid.coverage in build-logic).
+      # The summary warns about low coverage but does not fail the job.
+      - name: Summarize code coverage
+        if: ${{ !cancelled() && hashFiles('build/reports/kover/report.xml') != '' }}
+        uses: ./waltid-identity/.github/actions/coverage-report
+        with:
+          changed-repo: identity
+          github-token: ${{ github.token }}
 
       - name: Require JVM, JS and issuer2 Redis test results
         if: always()

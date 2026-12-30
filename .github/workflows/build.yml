@@ -14,6 +14,8 @@ permissions:
   contents: write
   checks: write
   pull-requests: read
+  # Reads the coverage summary of the latest main run (coverage-report action).
+  actions: read
 
 jobs:
   wallet-visual-browser:
