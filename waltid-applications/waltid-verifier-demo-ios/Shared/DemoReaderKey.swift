@@ -49,7 +49,7 @@ enum DemoReaderKey {
 
 func demoIssuerRoot() -> String? {
     var roots = [String]()
-    for name in ["oss-issuer2-test-iaca", "issuer2-demo-mdl-root-ca", "portal2-demo-iacas"] {
+    for name in ["oss-issuer2-test-iaca", "issuer2-demo-mdl-root-ca", "portal2-demo-iacas", "sandbox-test-ca"] {
         guard let url = Bundle.main.url(forResource: name, withExtension: "pem"),
               let pem = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         roots.append(pem)

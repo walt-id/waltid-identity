@@ -185,11 +185,14 @@ public final class id/walt/verifier/mobile/VerificationPhase : java/lang/Enum {
 	public static final field AWAITING_RESPONSE Lid/walt/verifier/mobile/VerificationPhase;
 	public static final field CANCELLED Lid/walt/verifier/mobile/VerificationPhase;
 	public static final field CHECKING_PREREQUISITES Lid/walt/verifier/mobile/VerificationPhase;
+	public static final field CHECKING_STATUS Lid/walt/verifier/mobile/VerificationPhase;
 	public static final field CLOSING Lid/walt/verifier/mobile/VerificationPhase;
 	public static final field COMPLETED Lid/walt/verifier/mobile/VerificationPhase;
 	public static final field CONNECTING Lid/walt/verifier/mobile/VerificationPhase;
+	public static final field DECODING_RESPONSE Lid/walt/verifier/mobile/VerificationPhase;
 	public static final field FAILED Lid/walt/verifier/mobile/VerificationPhase;
 	public static final field PREREQUISITES_REQUIRED Lid/walt/verifier/mobile/VerificationPhase;
+	public static final field RECEIVING_RESPONSE Lid/walt/verifier/mobile/VerificationPhase;
 	public static final field SENDING_REQUEST Lid/walt/verifier/mobile/VerificationPhase;
 	public static final field VERIFYING Lid/walt/verifier/mobile/VerificationPhase;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;

@@ -12,6 +12,7 @@ import id.walt.mdoc.proximity.ReaderPolicyResult
 import id.walt.mdoc.proximity.ReaderProgress
 import id.walt.mdoc.proximity.ReaderResponseException
 import id.walt.mdoc.proximity.ReaderProtocolException
+import id.walt.mdoc.proximity.ReaderProtocolIssue
 import id.walt.mdoc.proximity.ReaderResult
 import id.walt.mdoc.proximity.ReaderSigningException
 import id.walt.mdoc.proximity.ReaderVerdict
@@ -173,14 +174,10 @@ private class LiveSession(
                 terminal = failure(VerificationFailure.SIGNING, "Reader authentication failed")
             } catch (peer: ReaderResponseException) {
                 terminal = failure(VerificationFailure.PEER_RESPONSE, "Wallet returned DeviceResponse status ${peer.status}")
-            } catch (_: ReaderProtocolException) {
-                terminal = failure(VerificationFailure.PROTOCOL, "The presentation could not be processed")
+            } catch (failure: ReaderProtocolException) {
+                terminal = protocolFailure(failure.issue)
             } catch (problem: ProximityException) {
-                terminal = when (problem.error) {
-                    is ProximityError.Protocol, is ProximityError.Security, is ProximityError.Policy ->
-                        failure(VerificationFailure.PROTOCOL, "The presentation could not be processed")
-                    is ProximityError.Transport, is ProximityError.Capability -> transportFailure(problem.error.code)
-                }
+                terminal = exchangeFailure(problem.error)
             } catch (_: Throwable) {
                 // Some native parsing providers throw direct Throwable subclasses. Never pass
                 // their diagnostics (which can include credential bytes) through the bridge.
@@ -195,7 +192,28 @@ private class LiveSession(
     }
 
     // Map only known codes to local guidance. Peer and platform messages can contain private data.
-    private fun transportFailure(code: String): ProximityVerificationState = when (code) {
+    private fun protocolFailure(issue: ReaderProtocolIssue) = failure(VerificationFailure.PROTOCOL, when (issue) {
+        ReaderProtocolIssue.ENGAGEMENT -> "The wallet connection details were invalid. Start a new scan or tap."
+        ReaderProtocolIssue.SESSION_KEY -> "Couldn’t establish a secure session with the wallet."
+        ReaderProtocolIssue.PEER_STATUS -> "The wallet reported a session error. Start a new exchange on both devices."
+        ReaderProtocolIssue.ENVELOPE -> "The Bluetooth message was incomplete or malformed. Start a new exchange."
+        ReaderProtocolIssue.AUTHENTICATION -> "The response did not authenticate for this session. Start a new exchange."
+        ReaderProtocolIssue.DEVICE_RESPONSE -> "The wallet sent a response the reader couldn’t decode."
+    })
+
+    private fun exchangeFailure(error: ProximityError): ProximityVerificationState = when (error.code) {
+        "truncated_ble_message" -> failure(VerificationFailure.TRANSPORT,
+            "The Bluetooth transfer was incomplete. Keep both phones nearby and start a new exchange.")
+        "ble_inactivity_timeout" -> failure(VerificationFailure.TIMEOUT,
+            "Bluetooth stopped transferring data for 30 seconds. Keep both phones nearby and try again.")
+        "ble_receive_overflow" -> failure(VerificationFailure.TRANSPORT,
+            "The reader couldn’t keep up with the Bluetooth transfer. Try again with fewer fields.")
+        "peer_disconnected" -> failure(VerificationFailure.TRANSPORT,
+            "The wallet disconnected before the reader received a complete response.")
+        "invalid_gatt_chunk", "invalid_ble_state" -> failure(VerificationFailure.PROTOCOL,
+            "The wallet sent an invalid Bluetooth message. Restart sharing on both devices.")
+        "invalid_handover" -> failure(VerificationFailure.PROTOCOL,
+            "The NFC handover was invalid. Start a new tap or scan a fresh QR code.")
         "nfc_busy" -> failure(VerificationFailure.TRANSPORT,
             "NFC is busy. Separate the phones, close any other NFC sheet and wait a few seconds before trying again.")
         "nfc_timeout" -> failure(VerificationFailure.TIMEOUT,
@@ -204,7 +222,12 @@ private class LiveSession(
             "The NFC tap stopped. Separate the phones, restart NFC sharing in the wallet and try a fresh tap.")
         "ble_service_changed" -> failure(VerificationFailure.TRANSPORT,
             "The wallet closed the selected Bluetooth service. Start a new presentation on both devices.")
-        else -> failure(VerificationFailure.TRANSPORT, "The reader could not complete the exchange")
+        else -> when (error) {
+            is ProximityError.Protocol, is ProximityError.Security, is ProximityError.Policy ->
+                failure(VerificationFailure.PROTOCOL, "The reader couldn’t validate the exchange.")
+            is ProximityError.Transport, is ProximityError.Capability ->
+                failure(VerificationFailure.TRANSPORT, "The reader could not complete the exchange")
+        }
     }
 
     private fun failure(kind: VerificationFailure, message: String) =
@@ -255,12 +278,22 @@ private class LiveSession(
         val connection = transport.connect(input, central, peripheral)
         // run takes ownership of the connection, including on failure and cancellation.
         val result = engine.run(bytes, handover, connection) { progress ->
-            current.value = ProximityVerificationState(when (progress) {
+            val phase = when (progress) {
                 ReaderProgress.SENDING_REQUEST -> VerificationPhase.SENDING_REQUEST
                 ReaderProgress.AWAITING_RESPONSE -> VerificationPhase.AWAITING_RESPONSE
+                ReaderProgress.RECEIVING_RESPONSE -> VerificationPhase.RECEIVING_RESPONSE
+                ReaderProgress.DECODING_RESPONSE -> VerificationPhase.DECODING_RESPONSE
                 ReaderProgress.VERIFYING -> VerificationPhase.VERIFYING
+                ReaderProgress.CHECKING_STATUS -> VerificationPhase.CHECKING_STATUS
                 ReaderProgress.CLOSING -> VerificationPhase.CLOSING
-            })
+            }
+            val message = when (progress) {
+                ReaderProgress.AWAITING_RESPONSE -> "Approve sharing in the wallet. If you already approved, keep both phones nearby while the transfer starts."
+                ReaderProgress.RECEIVING_RESPONSE -> "Keep both phones nearby until the transfer finishes, even if the wallet says it’s done."
+                ReaderProgress.CHECKING_STATUS -> "The issuer’s status service may require an internet connection."
+                else -> null
+            }
+            current.value = ProximityVerificationState(phase, message)
         }
         return ProximityVerificationState(VerificationPhase.COMPLETED, result = result.toMobile(policies))
     }

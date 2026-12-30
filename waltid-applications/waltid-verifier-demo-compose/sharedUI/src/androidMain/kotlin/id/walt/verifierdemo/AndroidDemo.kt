@@ -62,7 +62,10 @@ fun VerifierDemo(activity: ComponentActivity) {
         verifier = { createVerifier(activity) },
         readerKey = AndroidReaderKey,
         demoRoot = remember(activity) {
-            listOf("oss-issuer2-test-iaca.pem", "issuer2-demo-mdl-root-ca.pem", "portal2-demo-iacas.pem").joinToString("\n") { name ->
+            listOf(
+                "oss-issuer2-test-iaca.pem", "issuer2-demo-mdl-root-ca.pem",
+                "portal2-demo-iacas.pem", "sandbox-test-ca.pem",
+            ).joinToString("\n") { name ->
                 activity.assets.open(name).bufferedReader().use { it.readText() }
             }
         },

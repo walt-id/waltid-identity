@@ -55,6 +55,7 @@ androidComponents.onVariants { variant ->
             layout.projectDirectory.file("../../../waltid-services/waltid-issuer-api2/config/trust/oss-issuer2-test-iaca.pem"),
             layout.projectDirectory.file("../../../waltid-services/waltid-openid4vp-conformance-runners/src/test/resources/certs/issuer2-demo-mdl-root-ca.pem"),
             layout.projectDirectory.file("../../waltid-verifier-demo-ios/Shared/portal2-demo-iacas.pem"),
+            layout.projectDirectory.file("../../waltid-verifier-demo-ios/Shared/sandbox-test-ca.pem"),
         )
     }
     variant.sources.assets?.addGeneratedSourceDirectory(copyTrust, CopyDemoTrust::output)

@@ -38,7 +38,14 @@ class ReaderIdentity(chain: List<ByteArray>, internal val sign: suspend (ByteArr
     }
 }
 
-enum class ReaderProgress { SENDING_REQUEST, AWAITING_RESPONSE, VERIFYING, CLOSING }
+enum class ReaderProgress {
+    SENDING_REQUEST, AWAITING_RESPONSE, RECEIVING_RESPONSE, DECODING_RESPONSE, VERIFYING, CHECKING_STATUS, CLOSING,
+}
+
+/** A bearer that can signal the first incoming fragment before the complete message is available. */
+interface ReaderResponseConnection : ProximityConnection {
+    suspend fun receiveResponse(onFirstFragment: () -> Unit): ByteString?
+}
 
 /** [INDETERMINATE] means an enabled policy could not reach a decision, so the presentation is not accepted. */
 enum class ReaderVerdict { VERIFIED, UNTRUSTED, INVALID, INCOMPLETE, DECLINED, INDETERMINATE }
@@ -80,7 +87,12 @@ class ReaderSigningException internal constructor(cause: Throwable) : Exception(
 /** A decoded DeviceResponse reporting an ISO general, CBOR decoding or CBOR validation error. */
 class ReaderResponseException internal constructor(val status: UInt) : Exception("Holder returned DeviceResponse status $status")
 
-class ReaderProtocolException(message: String, cause: Throwable? = null) : Exception(message, cause)
+/** Fixed local categories. Peer data and native decoder errors must never be shown to the user. */
+enum class ReaderProtocolIssue {
+    ENGAGEMENT, SESSION_KEY, ENVELOPE, PEER_STATUS, AUTHENTICATION, DEVICE_RESPONSE,
+}
+
+class ReaderProtocolException(val issue: ReaderProtocolIssue, cause: Throwable? = null) : Exception(issue.name, cause)
 
 internal const val MDL_TYPE = "org.iso.18013.5.1.mDL"
 internal const val MDL_NAMESPACE = "org.iso.18013.5.1"

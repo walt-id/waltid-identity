@@ -143,7 +143,8 @@ public struct ProximityVerificationCapabilities: Sendable, Equatable {
 
 public enum VerificationPhase: String, Sendable {
     case checkingPrerequisites, prerequisitesRequired, awaitingEngagement, connecting
-    case sendingRequest, awaitingResponse, verifying, closing, completed, failed, cancelled
+    case sendingRequest, awaitingResponse, receivingResponse, decodingResponse, verifying, checkingStatus
+    case closing, completed, failed, cancelled
 }
 
 public enum VerificationVerdict: String, Sendable {

@@ -191,7 +191,20 @@ class ReaderWireTest {
                     assertEquals(status, coseCompliantCbor.decodeFromByteArray<SessionData>(terminal.toByteArray()).statusCode)
                     assertNull(loop.holder.receive())
                 }
-                assertFailsWith<ReaderProtocolException> { engine.run(engagement(deviceKey()), MdocSessionHandover.Qr, loop.reader) }
+                val stages = mutableListOf<ReaderProgress>()
+                val failure = assertFailsWith<ReaderProtocolException> {
+                    engine.run(engagement(deviceKey()), MdocSessionHandover.Qr, loop.reader) { stages.add(it) }
+                }
+                assertEquals(
+                    if (status == SessionStatusCode.SESSION_ENCRYPTION_ERROR) ReaderProtocolIssue.AUTHENTICATION
+                    else ReaderProtocolIssue.ENVELOPE,
+                    failure.issue,
+                )
+                assertEquals(
+                    listOf(ReaderProgress.SENDING_REQUEST, ReaderProgress.AWAITING_RESPONSE,
+                        ReaderProgress.DECODING_RESPONSE, ReaderProgress.CLOSING),
+                    stages,
+                )
                 peer.await()
                 assertEquals(ProximityCloseReason.PROTOCOL_ERROR, loop.reader.awaitClosed())
             }

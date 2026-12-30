@@ -1,7 +1,19 @@
 package id.walt.verifier.mobile
 
 import id.walt.mdoc.proximity.mobile.IosReaderTransport
+import kotlinx.cinterop.BetaInteropApi
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.CompletableDeferred
+import platform.Foundation.NSData
+import platform.Foundation.create
+
+/** Copy a field into Swift-owned storage in one call, including binary portraits. */
+@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
+public fun copyVerifierData(bytes: ByteArray): NSData = if (bytes.isEmpty()) NSData() else bytes.usePinned {
+    NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong())
+}
 
 /** Create an independent foreground reader using Core Bluetooth and Core NFC. */
 public fun createVerifier(): Verifier = MobileVerifier(IosReaderTransport())

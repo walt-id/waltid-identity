@@ -567,6 +567,7 @@ class HolderProtocolEngineTest {
             engagementContext = EngagementContext(profile, 1_048_576, MdocEngagementMode.Qr),
             capabilities = MdocSessionCapabilities.forSession(profile, deviceKey, emptySet()),
         )
+        val progress = mutableListOf<ReaderProgress>()
         val exchange = async {
             val ready = holder.state.filterIsInstance<MdocHolderSessionState.EngagementReady>().first()
             val bytes = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(ready.qrPayload!!.removePrefix("mdoc:"))
@@ -576,7 +577,7 @@ class HolderProtocolEngineTest {
                     loop.holder.close(ProximityCloseReason.PEER_DISCONNECTED)
                 }
             } else loop.reader
-            reader.run(bytes, MdocSessionHandover.Qr, connection)
+            reader.run(bytes, MdocSessionHandover.Qr, connection) { progress.add(it) }
         }
         val holderResult = holder.run()
         when {
@@ -585,6 +586,13 @@ class HolderProtocolEngineTest {
             else -> assertIs<MdocHolderSessionResult.Completed>(holderResult)
         }
         val result = exchange.await()
+        val status = policies.additional.filterIsInstance<StatusPolicy>().singleOrNull()
+        if (status != null) {
+            assertEquals(status.calls, progress.count { it == ReaderProgress.CHECKING_STATUS })
+            if (status.calls > 0) {
+                assertTrue(progress.indexOf(ReaderProgress.VERIFYING) in 0 until progress.indexOf(ReaderProgress.CHECKING_STATUS))
+            }
+        }
         assertEquals(expected, result.verdict, result.failedCheck)
         inspect(result)
         if (expected == ReaderVerdict.INVALID) {

@@ -287,6 +287,7 @@ private struct RequestEditor: View {
 struct Exchange: View {
     @ObservedObject var model: VerifierModel
     let qr: QRPrompt?
+    @State private var showTiming = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -302,9 +303,31 @@ struct Exchange: View {
             Section {
                 Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 if let message = model.state?.message { Text(message) }
+                if let step = model.timing.current {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        HStack {
+                            ProgressView()
+                            Text(step.since.duration(to: .now).formatted(.units(allowed: [.minutes, .seconds])))
+                                .monospacedDigit().foregroundStyle(.secondary)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
                 if model.state?.phase == .prerequisitesRequired {
                     Button("Open system settings") { if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) } }
                     Button("Check again") { model.retry() }
+                }
+            }
+            if !model.timing.steps.isEmpty {
+                Section {
+                    DisclosureGroup("Exchange timing", isExpanded: $showTiming) {
+                        ForEach(Array(model.timing.steps.enumerated()), id: \.offset) { _, step in
+                            LabeledContent(step.label) {
+                                Text(step.duration.formatted(.units(allowed: [.seconds], fractionalPart: .show(length: 2))))
+                                    .monospacedDigit()
+                            }
+                        }
+                    }
                 }
             }
             if let result = model.state?.result {
@@ -327,8 +350,11 @@ struct Exchange: View {
         case .awaitingEngagement: return "Hold the devices together"
         case .connecting: return "Connecting over Bluetooth"
         case .sendingRequest: return "Sending the request"
-        case .awaitingResponse: return "Waiting for the holder"
-        case .verifying: return "Checking the documents"
+        case .awaitingResponse: return "Waiting for the wallet to send"
+        case .receivingResponse: return "Receiving data over Bluetooth"
+        case .decodingResponse: return "Opening the encrypted response"
+        case .verifying: return "Checking signatures and issuer trust"
+        case .checkingStatus: return "Checking credential status"
         case .closing: return "Closing the connection"
         case .completed:
             switch model.state?.result?.verdict {

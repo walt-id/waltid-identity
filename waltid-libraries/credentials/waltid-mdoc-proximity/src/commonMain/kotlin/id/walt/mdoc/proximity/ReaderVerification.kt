@@ -35,6 +35,7 @@ internal suspend fun verifyReaderResponse(
     readerKey: Key,
     roots: List<X509Certificate>,
     policies: ReaderPolicies = ReaderPolicies(),
+    onStatusCheck: () -> Unit = {},
 ): ReaderResult {
     val invalid = ReaderResult(ReaderVerdict.INVALID, emptyList(), "response")
     val presented = response.documents.orEmpty()
@@ -75,7 +76,7 @@ internal suspend fun verifyReaderResponse(
             ReaderDocumentResult(request.docType, proof?.root != null, proof?.method.orEmpty(), elements)
         }
         // These policies can use the network. Run them only once all local checks have passed.
-        policies.runAdditional(accepted, policyResults)
+        policies.runAdditional(accepted, policyResults, onStatusCheck)
         evaluated
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -230,6 +231,7 @@ private suspend fun ReaderPolicies.runLocal(
 private suspend fun ReaderPolicies.runAdditional(
     documents: List<Pair<Document, X509Certificate?>>,
     results: MutableList<ReaderPolicyResult>,
+    onStatusCheck: () -> Unit,
 ) {
     var failed: String? = null
     val trusted = documents.all { (_, root) -> root != null }
@@ -237,13 +239,16 @@ private suspend fun ReaderPolicies.runAdditional(
         val decision = if (!trusted || root == null) {
             // Never follow references chosen by an issuer the application does not trust.
             ReaderDocumentPolicy.Decision(ReaderPolicyOutcome.SKIPPED, "issuer_not_trusted")
-        } else try {
-            policy.verify(document, root)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Throwable) {
-            if (failure is Error) throw failure
-            ReaderDocumentPolicy.Decision(ReaderPolicyOutcome.UNAVAILABLE, "error")
+        } else {
+            if (policy.id == ReaderPolicies.CREDENTIAL_STATUS) onStatusCheck()
+            try {
+                policy.verify(document, root)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Throwable) {
+                if (failure is Error) throw failure
+                ReaderDocumentPolicy.Decision(ReaderPolicyOutcome.UNAVAILABLE, "error")
+            }
         }
         if (decision.outcome == ReaderPolicyOutcome.FAILED && failed == null) failed = policy.id
         results += ReaderPolicyResult(document.docType, policy.id, decision.outcome, decision.detail)

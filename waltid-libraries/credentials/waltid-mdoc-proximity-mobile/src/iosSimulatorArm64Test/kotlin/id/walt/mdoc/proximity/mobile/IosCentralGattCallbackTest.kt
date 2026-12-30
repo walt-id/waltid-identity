@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.bytestring.ByteString
 import platform.CoreBluetooth.CBCentralManager
 import platform.CoreBluetooth.CBMutableService
 import platform.CoreBluetooth.CBPeripheral
@@ -37,6 +38,25 @@ class IosCentralGattCallbackTest {
             assertContentEquals(byteArrayOf(0, 1, 2), fixture.session.incoming.receive())
             fixture.session.close()
         }
+    }
+
+    @Test fun qrReaderDrainsQueuedPortraitNotificationsInOrder() = runTest(timeout = 10.seconds) {
+        val fixture = Fixture(BleGattService.MDOC)
+        fixture.connect(this)
+        val delegate = fixture.peer.delegate!!
+        val portrait = ByteArray(48 * 1024) { it.toByte() }
+        val codec = BleGattMessageCodec(portrait.size)
+        val packets = codec.encode(ByteString(portrait), 182)
+        for (packet in packets) {
+            fixture.data.setValue(packet.toNSData())
+            delegate.peripheral(fixture.peer, didUpdateValueForCharacteristic = fixture.data, error = null)
+        }
+        fixture.state.setValue(byteArrayOf(BLE_STATE_END).toNSData())
+        delegate.peripheral(fixture.peer, didUpdateValueForCharacteristic = fixture.state, error = null)
+        var result: ByteString? = null
+        for (packet in fixture.session.incoming) result = codec.decode(packet)
+        assertContentEquals(portrait, result?.toByteArray())
+        fixture.session.close()
     }
 
     @Test fun retiringFallbackServiceKeepsHandoverAliveButLosingSelectedServiceStopsReadsAndWrites() = runTest(timeout = 10.seconds) {

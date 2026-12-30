@@ -86,7 +86,7 @@ analytics or diagnostic logs.
 
 ## Demo issuer trust
 
-Both reference apps start with four public test IACAs enabled. Use synthetic
+Both reference apps start with five public test IACAs enabled. Use synthetic
 documents only. Select a request on Home and scan a wallet QR or tap a wallet.
 Open Settings to change trust, configure signing and BLE roles or edit the
 request. Custom PEM roots extend the enabled set. Turn off bundled trust to
@@ -99,10 +99,11 @@ cannot receive a trusted verdict.
 | OSS Issuer2 Demo mDL IACA | [Deployed community issuer](../waltid-services/waltid-openid4vp-conformance-runners/src/test/resources/certs/issuer2-demo-mdl-root-ca.pem) | `31aa01bd86b0abccb3465de8c6dbdcdeff07e3044b1a1a7f0f6273823cb11caa` |
 | Portal2 Test mDL IACA | [Test mDL issuer](../waltid-applications/waltid-verifier-demo-ios/Shared/portal2-demo-iacas.pem) | `fa0634129e0b4f41d4e71452765169368691c94e343a6f9818b5583c59b84428` |
 | Portal2 Demo mDL IACA | [Demo mDL issuer](../waltid-applications/waltid-verifier-demo-ios/Shared/portal2-demo-iacas.pem) | `914f89f7f3d7951843d22cb85bdae54ee1c4327f8cf5123b477350cad57234d0` |
+| Sandbox test CA | [Synthetic demo documents](../waltid-applications/waltid-verifier-demo-ios/Shared/sandbox-test-ca.pem) | `97dbfc11224e70e880b8b2a7f6e81ff1e7d9977706c8018a019c105a34a330d3` |
 
 On 7 December 2026 the public `isoMdl` and `eudiPidMdoc` profiles of both
 Portal2 community deployments advertised a signer chaining to the second
-root. The last two roots come from the respective sandbox mDL provisioning.
+root. The two Portal2 roots come from the respective sandbox mDL provisioning.
 Other deployments and older credentials may need a different IACA. Obtain
 it independently from the issuer. Never import a root solely because a
 holder supplied it. Access certificates and reader identities serve other

@@ -64,7 +64,7 @@ internal class IosBlePeripheralRole internal constructor(
     private val connection = CompletableDeferred<BleRawConnection>()
     private val events = Channel<IosPeripheralEvent>(Channel.UNLIMITED)
     private val readyToUpdate = Channel<Unit>(Channel.CONFLATED)
-    private val incomingGatt = Channel<ByteArray>(Channel.BUFFERED)
+    private val incomingGatt = incomingGattPackets(reader = profile == BleGattService.READER)
     private val manager: CBPeripheralManager
     private var service: CBMutableService? = null
     private var completion: DisposableHandle? = null
@@ -98,7 +98,7 @@ internal class IosBlePeripheralRole internal constructor(
         }
 
         override fun peripheralManager(peripheral: CBPeripheralManager, didReceiveWriteRequests: List<*>) {
-            didReceiveWriteRequests.filterIsInstance<CBATTRequest>().forEach(::handleWrite)
+            handleWrites(didReceiveWriteRequests.filterIsInstance<CBATTRequest>())
         }
 
         override fun peripheralManager(peripheral: CBPeripheralManager, didReceiveReadRequest: CBATTRequest) {
@@ -272,22 +272,39 @@ internal class IosBlePeripheralRole internal constructor(
         }
     }
 
-    private fun handleWrite(request: CBATTRequest) {
-        val bytes = request.value?.toByteArray() ?: ByteArray(0)
-        val central = activeCentral.value
-        val sameCentral = central == null || central.identifier == request.central.identifier
-        var terminate = false
-        val accepted = sameCentral && request.offset.toInt() == 0 && when (request.characteristic) {
-            stateCharacteristic -> handleState(request.central, bytes).let { result ->
-                terminate = result == BlePeripheralStateCommandResult.TERMINATE
-                result.accepted
+    // CoreBluetooth delivers one ATT transaction per callback. Validate the whole batch before
+    // delivering any bytes, acknowledge it once, and let the receiver drain data preceding END.
+    private fun handleWrites(requests: List<CBATTRequest>) {
+        val first = requests.firstOrNull() ?: return
+        val central = first.central
+        val selected = activeCentral.value
+        val packets = mutableListOf<ByteArray>()
+        var start = false
+        var end = false
+        fun reject(request: CBATTRequest) = manager.respondToRequest(request, CBATTErrorRequestNotSupported)
+        if (closed.value || (selected != null && selected.identifier != central.identifier)) return reject(first)
+        for ((index, request) in requests.withIndex()) {
+            if (request.central.identifier != central.identifier || request.offset.toInt() != 0) return reject(request)
+            val bytes = request.value?.toByteArray() ?: return reject(request)
+            when (request.characteristic) {
+                stateCharacteristic -> when {
+                    index == 0 && bytes.contentEquals(byteArrayOf(BLE_STATE_START)) -> start = true
+                    index == requests.lastIndex && bytes.contentEquals(byteArrayOf(BLE_STATE_END)) -> end = true
+                    else -> return reject(request)
+                }
+                clientToServerCharacteristic -> {
+                    if (!start && activeConnection.value?.bearer != BleRawBearer.GATT) return reject(request)
+                    packets.add(bytes)
+                }
+                else -> return reject(request)
             }
-            clientToServerCharacteristic -> activeConnection.value?.bearer == BleRawBearer.GATT &&
-                incomingGatt.offerBlePacket(bytes) { close(ProximityCloseReason.CANCELLED) }
-            else -> false
         }
-        manager.respondToRequest(request, if (accepted) CBATTErrorSuccess else CBATTErrorRequestNotSupported)
-        if (accepted && terminate) close(ProximityCloseReason.PEER_DISCONNECTED)
+        if (start && !handleState(central, byteArrayOf(BLE_STATE_START)).accepted) return reject(first)
+        for (packet in packets) {
+            if (!incomingGatt.offerBlePacket(packet) { close(ProximityCloseReason.CANCELLED) }) return reject(first)
+        }
+        manager.respondToRequest(first, CBATTErrorSuccess)
+        if (end) close(ProximityCloseReason.PEER_DISCONNECTED)
     }
 
     private fun handleState(central: CBCentral, bytes: ByteArray): BlePeripheralStateCommandResult =

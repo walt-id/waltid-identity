@@ -1,6 +1,36 @@
 import SwiftUI
 import VerifierSDK
 
+/// Timings of observed states only. Keep no document data and reset on every new exchange.
+struct ExchangeTiming {
+    private(set) var current: (phase: VerificationPhase, since: ContinuousClock.Instant)?
+    private(set) var steps: [(label: String, duration: Duration)] = []
+
+    mutating func observe(_ phase: VerificationPhase, at now: ContinuousClock.Instant = .now) {
+        guard current?.phase != phase else { return }
+        if let current, let label = current.phase.timingLabel {
+            steps.append((label, current.since.duration(to: now)))
+        }
+        current = phase.timingLabel == nil ? nil : (phase, now)
+    }
+}
+
+extension VerificationPhase {
+    var timingLabel: String? {
+        switch self {
+        case .connecting: "Bluetooth connection"
+        case .sendingRequest: "Request"
+        case .awaitingResponse: "Until first wallet data"
+        case .receivingResponse: "Bluetooth transfer"
+        case .decodingResponse: "Response decoding"
+        case .verifying: "Document checks"
+        case .checkingStatus: "Credential status"
+        case .closing: "Closing the connection"
+        default: nil
+        }
+    }
+}
+
 struct QRPrompt: Identifiable {
     let id: ObjectIdentifier
     let submit: @MainActor (String) async -> Bool
@@ -21,6 +51,7 @@ final class VerifierModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var error: String?
     private(set) var engagement: Engagement = .qr
+    @Published private(set) var timing = ExchangeTiming()
     private let permission: BluetoothPermission
     private var work: Task<Void, Never>?
     private var session: ProximityVerificationSession?
@@ -56,6 +87,7 @@ final class VerifierModel: ObservableObject {
         guard !busy else { return }
         error = nil
         state = nil
+        timing = ExchangeTiming()
         engagement = method
         busy = true
         permission.requestIfNeeded { [weak self] in self?.begin(method) }
@@ -77,6 +109,7 @@ final class VerifierModel: ObservableObject {
                 session = active
                 for await next in active.states {
                     guard !Task.isCancelled else { break }
+                    timing.observe(next.phase)
                     state = next
                 }
                 await active.close()
@@ -96,6 +129,7 @@ final class VerifierModel: ObservableObject {
         permission.cancel()
         work?.cancel()
         if work == nil { busy = false }
+        timing = ExchangeTiming()
         state = nil
         error = nil
     }

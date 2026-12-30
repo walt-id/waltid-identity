@@ -75,6 +75,7 @@ CBMutableCharacteristic *WIDTestCharacteristic(CBUUID *uuid, BOOL notifying) {
 @property(nonatomic, strong) CBMutableService *fakeService;
 @property(nonatomic, strong) NSMutableArray<NSData *> *notifications;
 @property(nonatomic) BOOL writable;
+@property(nonatomic) NSUInteger responseCount;
 @property(nonatomic) NSUInteger removeServicesCount;
 @end
 @implementation WIDFakePeripheralManager
@@ -88,7 +89,7 @@ CBMutableCharacteristic *WIDTestCharacteristic(CBUUID *uuid, BOOL notifying) {
 - (void)startAdvertising:(NSDictionary *)data { [self.fakeDelegate peripheralManagerDidStartAdvertising:(CBPeripheralManager *)self error:nil]; }
 - (void)stopAdvertising {}
 - (void)removeAllServices { self.removeServicesCount++; }
-- (void)respondToRequest:(CBATTRequest *)request withResult:(CBATTError)result {}
+- (void)respondToRequest:(CBATTRequest *)request withResult:(CBATTError)result { self.responseCount++; }
 - (BOOL)updateValue:(NSData *)value forCharacteristic:(CBMutableCharacteristic *)characteristic onSubscribedCentrals:(NSArray<CBCentral *> *)centrals {
     if (!self.writable) return NO;
     [self.notifications addObject:[value copy]];
@@ -138,6 +139,7 @@ CBATTRequest *WIDTestWriteRequest(CBCentral *central, CBCharacteristic *characte
 }
 void WIDTestSetUpdateReady(CBPeripheralManager *manager, BOOL writable) { ((WIDFakePeripheralManager *)manager).writable = writable; }
 NSArray<NSData *> *WIDTestNotifications(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).notifications; }
+NSUInteger WIDTestResponseCount(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).responseCount; }
 NSUInteger WIDTestRemoveServicesCount(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).removeServicesCount; }
 CBCharacteristic *WIDTestInput(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).fakeService.characteristics[1]; }
 CBMutableService *WIDTestPublishedService(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).fakeService; }

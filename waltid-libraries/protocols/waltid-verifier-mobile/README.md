@@ -60,6 +60,12 @@ Provision trusted IACA DER certificates independently. Empty roots allow inspect
 
 The default request is unsigned. To authenticate the reader supply a leaf-first certificate chain and ES256 signer. Android can use `androidReaderIdentity(chain, privateKey)` with an Android Keystore handle. A host requiring interactive key authorization can implement the suspend signer with its own prompt. Swift uses `ReaderIdentity(chain:privateKey:)` or an async signer. The holder needs its own reader CA configuration.
 
+## Following a presentation
+
+After `SENDING_REQUEST`, `AWAITING_RESPONSE` means no response bytes have reached the reader. A wallet can finish its send before the reader has the entire message. The first Bluetooth fragment starts `RECEIVING_RESPONSE`. Once the complete message arrives, `DECODING_RESPONSE` covers session authentication and decoding. `VERIFYING` checks proofs and issuer trust. `CHECKING_STATUS` runs only if the optional status policy is reached for a trusted document.
+
+Both QR and NFC use Bluetooth after engagement. The session deadline includes holder approval. After data starts, 30 seconds without a fragment is a transport timeout. A disconnect in the middle of a message fails immediately. Neither case returns a document verdict. Observers of the state flow may skip short phases.
+
 ## Verification policies
 
 | Policy                 | Default | What it checks |

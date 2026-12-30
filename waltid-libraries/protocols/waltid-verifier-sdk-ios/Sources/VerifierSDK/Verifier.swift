@@ -167,7 +167,7 @@ private extension Data {
 }
 
 private extension KotlinByteArray {
-    var data: Data { Data((0..<size).map { UInt8(bitPattern: get(index: $0)) }) }
+    var data: Data { AppleVerifierKt.doCopyVerifierData(bytes: self) }
 }
 
 private extension VerifierCore.ProximityVerificationState {
@@ -196,7 +196,10 @@ private extension VerifierCore.VerificationPhase {
         case .connecting: .connecting
         case .sendingRequest: .sendingRequest
         case .awaitingResponse: .awaitingResponse
+        case .receivingResponse: .receivingResponse
+        case .decodingResponse: .decodingResponse
         case .verifying: .verifying
+        case .checkingStatus: .checkingStatus
         case .closing: .closing
         case .completed: .completed
         case .failed: .failed

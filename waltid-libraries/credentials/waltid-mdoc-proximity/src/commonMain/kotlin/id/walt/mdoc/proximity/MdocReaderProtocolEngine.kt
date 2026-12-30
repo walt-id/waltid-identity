@@ -83,7 +83,7 @@ class MdocReaderProtocolEngine(
         connection: ProximityConnection,
         progress: (ReaderProgress) -> Unit,
     ): ReaderResult {
-        val engagement = wire("Invalid conventional engagement") {
+        val engagement = wire(ReaderProtocolIssue.ENGAGEMENT) {
             limits.requireEngagementOrHandover(exact)
             when (handover) {
                 MdocSessionHandover.Qr -> Unit
@@ -106,7 +106,7 @@ class MdocReaderProtocolEngine(
             val publicKey = (requireNotNull(key.capabilities.publicKeyExporter).exportPublicKey() as EncodedKey.Jwk).toCoseKey()
             val encoded = coseCompliantCbor.encodeToByteArray(publicKey)
             val transcript = handover.createTranscript(exact, ByteString(encoded))
-            val cipher = wire("Invalid session key") {
+            val cipher = wire(ReaderProtocolIssue.SESSION_KEY) {
                 MdocSessionCipher.establishForReader(
                     key, engagement.security.eDeviceKey.value, MdocCryptoHelper.buildSessionTranscriptBytes(transcript)
                 )
@@ -122,9 +122,11 @@ class MdocReaderProtocolEngine(
                 limits.requireSessionMessage(bytes)
                 connection.send(bytes)
                 progress(ReaderProgress.AWAITING_RESPONSE)
-                val response = receive(connection, cipher) ?: return ReaderResult(ReaderVerdict.DECLINED, emptyList())
+                val response = receive(connection, cipher, progress) ?: return ReaderResult(ReaderVerdict.DECLINED, emptyList())
                 progress(ReaderProgress.VERIFYING)
-                return verifyReaderResponse(response, documents, transcript, key, anchors, policies)
+                return verifyReaderResponse(response, documents, transcript, key, anchors, policies) {
+                    progress(ReaderProgress.CHECKING_STATUS)
+                }
             } finally {
                 withContext(NonCancellable) { cipher.close() }
             }
@@ -135,28 +137,36 @@ class MdocReaderProtocolEngine(
         }
     }
 
-    private suspend fun receive(connection: ProximityConnection, cipher: MdocSessionCipher): DeviceResponse? {
-        val bytes = connection.receive() ?: throw ProximityException(
+    private suspend fun receive(
+        connection: ProximityConnection,
+        cipher: MdocSessionCipher,
+        progress: (ReaderProgress) -> Unit,
+    ): DeviceResponse? {
+        val bytes = when (connection) {
+            is ReaderResponseConnection -> connection.receiveResponse { progress(ReaderProgress.RECEIVING_RESPONSE) }
+            else -> connection.receive()
+        } ?: throw ProximityException(
             ProximityError.Transport("peer_disconnected", "Holder disconnected before sending a response"),
         )
+        progress(ReaderProgress.DECODING_RESPONSE)
         var terminate = true
         var status = SessionStatusCode.CBOR_DECODING_ERROR
         try {
-            val message = wire("Invalid SessionData") {
+            val message = wire(ReaderProtocolIssue.ENVELOPE) {
                 limits.requireSessionMessage(bytes)
                 decode<SessionData>(bytes.toByteArray()).also { require(it.seq == null) }
             }
             if (message.status != null) {
                 terminate = false
                 if (message.statusCode != SessionStatusCode.SESSION_TERMINATION) {
-                    throw ReaderProtocolException("Peer reported a session error")
+                    throw ReaderProtocolException(ReaderProtocolIssue.PEER_STATUS)
                 }
             }
             val encrypted = message.data ?: return null
             status = SessionStatusCode.SESSION_ENCRYPTION_ERROR
-            val plaintext = wire("Cannot authenticate SessionData") { cipher.decrypt(encrypted) }
+            val plaintext = wire(ReaderProtocolIssue.AUTHENTICATION) { cipher.decrypt(encrypted) }
             status = SessionStatusCode.CBOR_DECODING_ERROR
-            val response = wire("Invalid DeviceResponse") {
+            val response = wire(ReaderProtocolIssue.DEVICE_RESPONSE) {
                 limits.requireResponse(ByteString(plaintext))
                 decode<DeviceResponse>(plaintext).also {
                     require(it.documents.orEmpty().size + it.documentErrors.orEmpty().size <= limits.maximumDocuments)
@@ -194,11 +204,11 @@ class MdocReaderProtocolEngine(
         return coseCompliantCbor.decodeFromByteArray(bytes)
     }
 
-    private inline fun <T> wire(message: String, block: () -> T): T = try {
+    private inline fun <T> wire(issue: ReaderProtocolIssue, block: () -> T): T = try {
         block()
     } catch (cancelled: CancellationException) {
         throw cancelled
     } catch (failure: Exception) {
-        throw ReaderProtocolException(message, failure)
+        throw ReaderProtocolException(issue, failure)
     }
 }

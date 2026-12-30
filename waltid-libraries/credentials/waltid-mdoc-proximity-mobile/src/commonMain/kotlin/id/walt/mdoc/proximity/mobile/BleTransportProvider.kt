@@ -340,7 +340,9 @@ internal class BleMessageConnection(
 
     override suspend fun awaitClosed(): ProximityCloseReason = closure.await()
 
-    override suspend fun receive(): ByteString? {
+    override suspend fun receive(): ByteString? = receiveResponse {}
+
+    internal suspend fun receiveResponse(onFirstFragment: () -> Unit): ByteString? {
         if (!receiveMutex.tryLock()) throw ProximityException(
             ProximityError.Transport("concurrent_receive", "A BLE connection supports one receive consumer")
         )
@@ -349,11 +351,17 @@ internal class BleMessageConnection(
             // The reader session deadline covers holder consent before the first response packet.
             var timeout = if (reader) Duration.INFINITE else BLE_INACTIVITY_TIMEOUT
             while (true) {
-                val result = withTimeoutOrNull(timeout) { raw.incoming.receiveCatching() } ?: run {
-                    terminate(ProximityCloseReason.TIMEOUT)
-                    throw ProximityException(
-                        ProximityError.Transport("ble_inactivity_timeout", "The BLE peer was inactive for 30 seconds")
-                    )
+                // Bursts of portrait data can already be in the queue. Only start an inactivity
+                // timer when the next packet actually requires waiting.
+                currentCoroutineContext().ensureActive()
+                val queued = raw.incoming.tryReceive()
+                val result = if (queued.isSuccess || queued.isClosed) queued else {
+                    withTimeoutOrNull(timeout) { raw.incoming.receiveCatching() } ?: run {
+                        terminate(ProximityCloseReason.TIMEOUT)
+                        throw ProximityException(
+                            ProximityError.Transport("ble_inactivity_timeout", "The BLE peer was inactive for 30 seconds")
+                        )
+                    }
                 }
                 if (result.isClosed) {
                     result.exceptionOrNull()?.let { failure ->
@@ -384,6 +392,7 @@ internal class BleMessageConnection(
                     terminate(ProximityCloseReason.PEER_DISCONNECTED)
                     return null
                 }
+                if (timeout == Duration.INFINITE) onFirstFragment()
                 timeout = BLE_INACTIVITY_TIMEOUT
                 val bytes = result.getOrThrow()
                 try {

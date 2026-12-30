@@ -172,6 +172,8 @@ class VerifierSessionTest {
     @Test
     fun preservesFailureCategoryWithoutExposingPeerDiagnostics() = runTest {
         for ((problem, expected) in listOf(
+            ProximityError.Protocol("truncated_ble_message", "private payload") to VerificationFailure.TRANSPORT,
+            ProximityError.Transport("ble_inactivity_timeout", "private payload") to VerificationFailure.TIMEOUT,
             ProximityError.Protocol("malformed", "private payload") to VerificationFailure.PROTOCOL,
             ProximityError.Transport("peer_disconnected", "private payload") to VerificationFailure.TRANSPORT,
             ProximityError.Transport("nfc_busy", "private payload") to VerificationFailure.TRANSPORT,
@@ -190,6 +192,8 @@ class VerifierSessionTest {
             assertEquals(expected, result.failure)
             assertFalse(result.message.orEmpty().contains(problem.message))
             when (problem.code) {
+                "truncated_ble_message" -> assertContains(result.message.orEmpty(), "incomplete")
+                "ble_inactivity_timeout" -> assertContains(result.message.orEmpty(), "Bluetooth")
                 "nfc_busy" -> assertContains(result.message.orEmpty(), "NFC is busy")
                 "ble_service_changed" -> assertContains(result.message.orEmpty(), "Bluetooth")
             }

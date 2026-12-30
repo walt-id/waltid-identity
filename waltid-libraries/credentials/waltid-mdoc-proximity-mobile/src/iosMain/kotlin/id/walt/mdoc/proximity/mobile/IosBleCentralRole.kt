@@ -107,7 +107,7 @@ internal class IosCentralGattSession(
         CBCentralManager(delegate = it, queue = null, options = null)
     },
 ) {
-    val incoming = Channel<ByteArray>(Channel.BUFFERED)
+    val incoming = incomingGattPackets(reader = profile == BleGattService.MDOC)
     private val events = Channel<IosCentralEvent>(Channel.UNLIMITED, onUndeliveredElement = { event ->
         (event as? IosCentralEvent.L2cap)?.channel?.closeStreams()
     })

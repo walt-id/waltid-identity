@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.io.bytestring.ByteString
 import platform.CoreBluetooth.CBCharacteristic
 import platform.CoreBluetooth.CBPeripheralManager
 import platform.Foundation.NSData
@@ -95,6 +96,61 @@ class IosPeripheralGattCallbackTest {
         runCurrent()
         assertTrue(raw.incoming.receiveCatching().isClosed)
         assertEquals(1uL, WIDTestRemoveServicesCount(fixture.manager))
+    }
+
+    @Test fun negotiatedReaderDrainsPortraitBurstBeforeEnd() = onSimulator {
+        val fixture = Fixture(backgroundScope, ByteArray(16))
+        val raw = fixture.connect()
+        val manager = fixture.manager
+        val delegate = manager.delegate!!
+        val input = WIDTestInput(manager)!!
+        val portrait = ByteArray(48 * 1024) { it.toByte() }
+        val connection = BleMessageConnection(raw, portrait.size, reader = true)
+        val packets = BleGattMessageCodec(portrait.size).encode(ByteString(portrait), 182)
+        for (batch in packets.chunked(12)) {
+            delegate.peripheralManager(manager, didReceiveWriteRequests = batch.map {
+                WIDTestWriteRequest(fixture.peer, input, it.toNSData())!!
+            })
+        }
+        delegate.peripheralManager(manager, didReceiveWriteRequests = listOf(
+            WIDTestWriteRequest(fixture.peer, fixture.role.state, byteArrayOf(BLE_STATE_END).toNSData())!!,
+        ))
+        assertContentEquals(portrait, connection.receive()!!.toByteArray())
+        assertTrue(raw.incoming.receiveCatching().isClosed)
+    }
+
+    @Test fun negotiatedReaderProcessesFinalFragmentsAndEndAsOneWriteTransaction() = onSimulator {
+        val fixture = Fixture(backgroundScope, ByteArray(16))
+        val raw = fixture.connect()
+        val manager = fixture.manager
+        val input = WIDTestInput(manager)!!
+        val before = WIDTestResponseCount(manager)
+        manager.delegate!!.peripheralManager(manager, didReceiveWriteRequests = listOf(
+            WIDTestWriteRequest(fixture.peer, input, byteArrayOf(1, 4, 5).toNSData())!!,
+            WIDTestWriteRequest(fixture.peer, input, byteArrayOf(0, 6).toNSData())!!,
+            WIDTestWriteRequest(fixture.peer, fixture.role.state, byteArrayOf(BLE_STATE_END).toNSData())!!,
+        ))
+        assertEquals(before + 1uL, WIDTestResponseCount(manager))
+        val codec = BleGattMessageCodec(1024)
+        var message = codec.decode(raw.incoming.receive())
+        while (message == null) message = codec.decode(raw.incoming.receive())
+        assertContentEquals(byteArrayOf(4, 5, 6), message.toByteArray())
+        assertTrue(raw.incoming.receiveCatching().isClosed)
+    }
+
+    @Test fun rejectedWriteBatchCannotInjectAnEarlierFragmentOrCloseTheSession() = onSimulator {
+        val fixture = Fixture(backgroundScope, ByteArray(16))
+        val raw = fixture.connect()
+        val manager = fixture.manager
+        val before = WIDTestResponseCount(manager)
+        manager.delegate!!.peripheralManager(manager, didReceiveWriteRequests = listOf(
+            WIDTestWriteRequest(fixture.peer, WIDTestInput(manager)!!, byteArrayOf(1, 4).toNSData())!!,
+            WIDTestWriteRequest(WIDTestReaderCentral()!!, fixture.role.state, byteArrayOf(BLE_STATE_END).toNSData())!!,
+        ))
+        assertTrue(raw.incoming.tryReceive().isFailure)
+        assertTrue(!raw.incoming.isClosedForReceive)
+        assertEquals(before + 1uL, WIDTestResponseCount(manager))
+        raw.close(ProximityCloseReason.CANCELLED)
     }
 
     @Test fun readerServicePublishesStaticIdentAndReaderDataCharacteristics() = onSimulator {

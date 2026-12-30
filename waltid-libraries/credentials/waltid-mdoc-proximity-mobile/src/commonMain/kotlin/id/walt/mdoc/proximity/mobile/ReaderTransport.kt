@@ -12,6 +12,7 @@ import id.walt.mdoc.proximity.ProximityCloseReason
 import id.walt.mdoc.proximity.ProximityConnection
 import id.walt.mdoc.proximity.ProximityError
 import id.walt.mdoc.proximity.ProximityException
+import id.walt.mdoc.proximity.ReaderResponseConnection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.io.bytestring.ByteString
@@ -103,7 +104,10 @@ internal suspend fun connectReader(
         val connection = BleMessageConnection(
             role.awaitConnection(), MdocProximityLimits().maximumSessionMessageBytes, reader = true,
         )
-        return object : ProximityConnection by connection {
+        return object : ReaderResponseConnection, ProximityConnection by connection {
+            override suspend fun receiveResponse(onFirstFragment: () -> Unit): ByteString? =
+                connection.receiveResponse(onFirstFragment)
+
             override suspend fun close(reason: ProximityCloseReason) {
                 try {
                     connection.close(reason)

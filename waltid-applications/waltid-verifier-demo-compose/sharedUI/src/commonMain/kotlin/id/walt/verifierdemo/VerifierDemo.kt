@@ -44,6 +44,7 @@ internal fun Demo(
     var error by remember { mutableStateOf<String?>(null) }
     var session by remember { mutableStateOf<ProximityVerificationSession?>(null) }
     var state by remember { mutableStateOf<ProximityVerificationState?>(null) }
+    var timings by remember { mutableStateOf<List<Pair<String, kotlin.time.Duration>>>(emptyList()) }
     var exchange by remember { mutableStateOf<Job?>(null) }
     var engagement by remember { mutableStateOf(Engagement.QR) }
     val scope = rememberCoroutineScope()
@@ -56,6 +57,7 @@ internal fun Demo(
         consumePermission()
         if (exchange != null) return@LaunchedEffect
         error = null
+        timings = emptyList()
         engagement = method
         val job = scope.launch(start = CoroutineStart.LAZY) {
             var owner: Verifier? = null
@@ -70,7 +72,9 @@ internal fun Demo(
                 owner = reader
                 val active = reader.startProximityVerification(request)
                 session = active
+                val timer = ExchangeTimer()
                 active.state.first {
+                    timer.observe(it.phase)?.let { step -> timings = timings + step }
                     state = it
                     it.phase in setOf(VerificationPhase.COMPLETED, VerificationPhase.FAILED, VerificationPhase.CANCELLED)
                 }
@@ -135,7 +139,7 @@ internal fun Demo(
                         ) {
                             when {
                                 showingExchange -> {
-                                    Status(state, session, engagement, settings.useBundle)
+                                    Status(state, session, engagement, settings.useBundle, timings)
                                     if (state?.phase == VerificationPhase.PREREQUISITES_REQUIRED && openSettings != null) {
                                         OutlinedButton(openSettings) { Text("Open system settings") }
                                     }
@@ -311,6 +315,7 @@ private fun Status(
     session: ProximityVerificationSession?,
     method: Engagement,
     useBundledIssuers: Boolean,
+    timings: List<Pair<String, kotlin.time.Duration>>,
 ) {
     val scope = rememberCoroutineScope()
     val title = when (state?.phase) {
@@ -319,8 +324,11 @@ private fun Status(
         VerificationPhase.AWAITING_ENGAGEMENT -> if (method == Engagement.QR) "Scan the wallet QR" else "Hold the devices together"
         VerificationPhase.CONNECTING -> "Connecting over Bluetooth"
         VerificationPhase.SENDING_REQUEST -> "Sending the request"
-        VerificationPhase.AWAITING_RESPONSE -> "Waiting for the holder"
-        VerificationPhase.VERIFYING -> "Checking the documents"
+        VerificationPhase.AWAITING_RESPONSE -> "Waiting for the wallet to send"
+        VerificationPhase.RECEIVING_RESPONSE -> "Receiving data over Bluetooth"
+        VerificationPhase.DECODING_RESPONSE -> "Opening the encrypted response"
+        VerificationPhase.VERIFYING -> "Checking signatures and issuer trust"
+        VerificationPhase.CHECKING_STATUS -> "Checking credential status"
         VerificationPhase.CLOSING -> "Closing the connection"
         VerificationPhase.COMPLETED -> when (state.result?.verdict) {
             VerificationVerdict.VERIFIED -> "Presentation verified"
@@ -363,6 +371,20 @@ private fun Status(
             )
         }
         TextButton({ manual = !manual }) { Text(if (manual) "Use camera" else "Enter manually") }
+    }
+    if (timings.isNotEmpty()) {
+        var expanded by remember { mutableStateOf(false) }
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "Exchange timing ▴" else "Exchange timing ▾")
+        }
+        if (expanded) {
+            timings.forEach { (label, elapsed) ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(label, Modifier.weight(1f))
+                    Text(elapsed.toString(kotlin.time.DurationUnit.SECONDS, decimals = 2))
+                }
+            }
+        }
     }
     state?.result?.let { result ->
         if (useBundledIssuers) Text("Test issuers enabled. Use synthetic documents only.")

@@ -3,8 +3,36 @@ import CoreBluetooth
 import CryptoKit
 import Security
 import SwiftUI
+import VerifierSDK
 import XCTest
 @testable import VerifierDemo
+
+final class ExchangeTimingTests: XCTestCase {
+    func testCompletedExchangeKeepsTransferAndDocumentTimings() {
+        let start = ContinuousClock.now
+        var timing = ExchangeTiming()
+        timing.observe(.receivingResponse, at: start)
+        timing.observe(.decodingResponse, at: start + .seconds(30))
+        timing.observe(.verifying, at: start + .seconds(32))
+        timing.observe(.completed, at: start + .seconds(66))
+        XCTAssertNil(timing.current)
+        XCTAssertEqual(timing.steps.map { $0.label }, ["Bluetooth transfer", "Response decoding", "Document checks"])
+        XCTAssertEqual(timing.steps.map { $0.duration }, [.seconds(30), .seconds(2), .seconds(34)])
+    }
+
+    func testWalletWaitAndTransferAreSeparateEvenWhenTheTransferFails() {
+        let start = ContinuousClock.now
+        var timing = ExchangeTiming()
+        timing.observe(.awaitingEngagement, at: start)
+        timing.observe(.awaitingResponse, at: start + .seconds(2))
+        timing.observe(.receivingResponse, at: start + .seconds(8))
+        timing.observe(.receivingResponse, at: start + .seconds(10))
+        timing.observe(.failed, at: start + .seconds(38))
+        XCTAssertNil(timing.current)
+        XCTAssertEqual(timing.steps.map { $0.label }, ["Until first wallet data", "Bluetooth transfer"])
+        XCTAssertEqual(timing.steps.map { $0.duration }, [.seconds(6), .seconds(30)])
+    }
+}
 
 #if targetEnvironment(simulator)
 @MainActor
@@ -216,6 +244,7 @@ final class RequestTests: XCTestCase {
             "31aa01bd86b0abccb3465de8c6dbdcdeff07e3044b1a1a7f0f6273823cb11caa",
             "4ca419b5acd2b72ff79e0aaf12b2833b55a8632f49680dca90432b84fbf25df1",
             "914f89f7f3d7951843d22cb85bdae54ee1c4327f8cf5123b477350cad57234d0",
+            "97dbfc11224e70e880b8b2a7f6e81ff1e7d9977706c8018a019c105a34a330d3",
             "fa0634129e0b4f41d4e71452765169368691c94e343a6f9818b5583c59b84428",
         ])
         XCTAssertTrue(roots.allSatisfy { SecCertificateCreateWithData(nil, $0 as CFData) != nil })

@@ -136,10 +136,16 @@ public enum class VerificationPhase {
     CONNECTING,
     /** Signing if configured and transmitting the encrypted request. */
     SENDING_REQUEST,
-    /** Waiting for the holder to review the request. */
+    /** The request was sent, but no response data has arrived. */
     AWAITING_RESPONSE,
+    /** The first Bluetooth fragment arrived. The message is not yet complete. */
+    RECEIVING_RESPONSE,
+    /** A complete message arrived. Authenticating and decoding the encrypted response. */
+    DECODING_RESPONSE,
     /** Checking the response against the session and configured trust. */
     VERIFYING,
+    /** A trusted document has reached the optional credential status policy. */
+    CHECKING_STATUS,
     /** Releasing session resources. */
     CLOSING,
     /** Terminal. Inspect the result verdict before using any field. */
@@ -240,7 +246,7 @@ public enum class VerificationFailure {
 /**
  * Latest observable state of one exchange.
  * @property phase Current phase or terminal outcome.
- * @property message Sanitized prerequisite or failure detail.
+ * @property message Sanitized progress, prerequisite or failure detail.
  * @property result Present on completion, including unsuccessful verdicts.
  * @property failure Present on operational failure.
  */

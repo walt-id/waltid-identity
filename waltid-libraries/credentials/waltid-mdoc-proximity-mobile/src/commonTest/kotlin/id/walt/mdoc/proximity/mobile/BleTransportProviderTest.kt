@@ -15,6 +15,7 @@ import id.walt.mdoc.proximity.EngagementContext
 import id.walt.mdoc.proximity.MdocEngagementMode
 import id.walt.mdoc.proximity.MdocProximityProfile
 import id.walt.mdoc.proximity.ProximityCloseReason
+import id.walt.mdoc.proximity.ReaderResponseConnection
 import id.walt.mdoc.proximity.ProximityError
 import id.walt.mdoc.proximity.ProximityException
 import id.walt.mdoc.proximity.ProximityTransportKind
@@ -483,14 +484,36 @@ class BleTransportProviderTest {
         val raw = FakeRawConnection(BleRawBearer.GATT, 20)
         val role = FakePreparedRole(BlePlatformRole.CENTRAL_CLIENT).also { it.connection.complete(raw) }
         val connection = connectReader { role }
-        val response = async { connection.receive() }
+        var receipts = 0
+        val response = async { (connection as ReaderResponseConnection).receiveResponse { receipts++ } }
         advanceTimeBy(45_000)
+        assertEquals(0, receipts)
+        raw.incomingPackets.send(byteArrayOf(1, 41))
+        runCurrent()
+        assertEquals(1, receipts)
         raw.incomingPackets.send(byteArrayOf(0, 42))
         raw.incomingPackets.close()
-        assertEquals(ByteString(byteArrayOf(42)), response.await())
+        assertEquals(ByteString(byteArrayOf(41, 42)), response.await())
+        assertEquals(1, receipts)
         connection.close(ProximityCloseReason.COMPLETED)
         assertEquals(0, raw.finishCount)
         assertEquals(listOf(ProximityCloseReason.COMPLETED), role.closeReasons)
+    }
+
+    @Test
+    fun `reader reports the last lost fragment immediately on End or after inactivity without End`() = runTest {
+        for (end in listOf(true, false)) {
+            val raw = FakeRawConnection(BleRawBearer.GATT, 20)
+            val role = FakePreparedRole(BlePlatformRole.PERIPHERAL_SERVER).also { it.connection.complete(raw) }
+            val connection = connectReader { role }
+            val started = testScheduler.currentTime
+            raw.incomingPackets.send(byteArrayOf(1, 41))
+            if (end) raw.incomingPackets.close()
+            val failure = assertFailsWith<ProximityException> { connection.receive() }
+            assertEquals(if (end) "truncated_ble_message" else "ble_inactivity_timeout", failure.error.code)
+            assertEquals(if (end) 0L else 30_000L, testScheduler.currentTime - started)
+            connection.close(ProximityCloseReason.CANCELLED)
+        }
     }
 
     @Test

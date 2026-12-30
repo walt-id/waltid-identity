@@ -62,11 +62,14 @@ final enum class id.walt.verifier.mobile/VerificationPhase : kotlin/Enum<id.walt
     enum entry AWAITING_RESPONSE // id.walt.verifier.mobile/VerificationPhase.AWAITING_RESPONSE|null[0]
     enum entry CANCELLED // id.walt.verifier.mobile/VerificationPhase.CANCELLED|null[0]
     enum entry CHECKING_PREREQUISITES // id.walt.verifier.mobile/VerificationPhase.CHECKING_PREREQUISITES|null[0]
+    enum entry CHECKING_STATUS // id.walt.verifier.mobile/VerificationPhase.CHECKING_STATUS|null[0]
     enum entry CLOSING // id.walt.verifier.mobile/VerificationPhase.CLOSING|null[0]
     enum entry COMPLETED // id.walt.verifier.mobile/VerificationPhase.COMPLETED|null[0]
     enum entry CONNECTING // id.walt.verifier.mobile/VerificationPhase.CONNECTING|null[0]
+    enum entry DECODING_RESPONSE // id.walt.verifier.mobile/VerificationPhase.DECODING_RESPONSE|null[0]
     enum entry FAILED // id.walt.verifier.mobile/VerificationPhase.FAILED|null[0]
     enum entry PREREQUISITES_REQUIRED // id.walt.verifier.mobile/VerificationPhase.PREREQUISITES_REQUIRED|null[0]
+    enum entry RECEIVING_RESPONSE // id.walt.verifier.mobile/VerificationPhase.RECEIVING_RESPONSE|null[0]
     enum entry SENDING_REQUEST // id.walt.verifier.mobile/VerificationPhase.SENDING_REQUEST|null[0]
     enum entry VERIFYING // id.walt.verifier.mobile/VerificationPhase.VERIFYING|null[0]
 
@@ -343,4 +346,5 @@ final class id.walt.verifier.mobile/VerifiedElement { // id.walt.verifier.mobile
 }
 
 final fun id.walt.verifier.mobile/bridgedReaderIdentity(kotlin.collections/List<kotlin/ByteArray>, id.walt.verifier.mobile/AppleReaderSigner): id.walt.verifier.mobile/ReaderIdentity // id.walt.verifier.mobile/bridgedReaderIdentity|bridgedReaderIdentity(kotlin.collections.List<kotlin.ByteArray>;id.walt.verifier.mobile.AppleReaderSigner){}[0]
+final fun id.walt.verifier.mobile/copyVerifierData(kotlin/ByteArray): platform.Foundation/NSData // id.walt.verifier.mobile/copyVerifierData|copyVerifierData(kotlin.ByteArray){}[0]
 final fun id.walt.verifier.mobile/createVerifier(): id.walt.verifier.mobile/Verifier // id.walt.verifier.mobile/createVerifier|createVerifier(){}[0]
