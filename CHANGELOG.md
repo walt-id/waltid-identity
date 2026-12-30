@@ -1,5 +1,10 @@
 # Unreleased
 
+### MCP server for the Community Stack
+
+- New `waltid-mcp-server` lets AI assistants issue, receive, present and verify credentials through Issuer 2, Verifier 2 and Wallet 2. It runs locally over stdio, for development with test data.
+- Presenting a credential requires the user's approval in an MCP client that supports elicitation. Claim values are left out of tool results unless requested.
+
 ### Wallet attestation status lists signed by the provider's revocation service
 
 - Issuer2 can require authenticated wallet provider issuance and revocation roles for WIA and KA status checks. Enable `statusPolicy.acceptProviderRevocationSigner` with `x509-trust-registry` and `WALLET_PROVIDER`. Both chains must identify the same wallet solution. The default still checks the list against the attester key.
