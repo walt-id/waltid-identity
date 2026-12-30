@@ -59,6 +59,9 @@ kotlinlogging = "8.0.7"
 klogging = "0.11.8"
 slf4j-simple = "2.0.20"
 
+# Model Context Protocol
+mcp-sdk = "0.17.1"
+
 # Misc
 cache4k = "0.14.0"
 mockk = "1.14.12"
@@ -389,6 +392,11 @@ slf4j-simple = { module = "org.slf4j:slf4j-simple", version.ref = "slf4j-simple"
 slf4j-julbridge = { module = "org.slf4j:jul-to-slf4j", version.ref = "slf4j-simple" }
 klogging = { module = "io.klogging:klogging", version.ref = "klogging" }
 slf4j-klogging = { module = "io.klogging:slf4j-klogging", version.ref = "klogging" }
+
+## Model Context Protocol
+mcp-sdk-server = { module = "io.modelcontextprotocol:kotlin-sdk-server", version.ref = "mcp-sdk" }
+mcp-sdk-client = { module = "io.modelcontextprotocol:kotlin-sdk-client", version.ref = "mcp-sdk" }
+mcp-sdk-testing = { module = "io.modelcontextprotocol:kotlin-sdk-testing", version.ref = "mcp-sdk" }
 
 ## clikt
 clikt-core = { module = "com.github.ajalt.clikt:clikt", version.ref = "clikt" }

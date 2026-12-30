@@ -147,6 +147,9 @@ val modules = listOfNotNull(
     "$services:waltid-wallet-api2",
     "$services:waltid-wallet-migration",
 
+    // MCP server (HTTP client of the v2 services)
+    "$services:waltid-mcp-server",
+
     "$services:waltid-etsi-plugtest-cli",
 
     // Service tests

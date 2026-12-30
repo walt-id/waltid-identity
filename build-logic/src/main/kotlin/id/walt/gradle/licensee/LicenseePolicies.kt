@@ -104,6 +104,7 @@ object LicenseePolicies {
         "https://aws.amazon.com/apache2.0" to "Apache-2.0",
         "http://apache.org/licenses/LICENSE-2.0.html" to "Apache-2.0",
         "https://apache.org/licenses/LICENSE-2.0.html" to "Apache-2.0",
+        "https://github.com/modelcontextprotocol/kotlin-sdk/blob/main/LICENSE" to "MIT License and Apache-2.0",
         "https://jdbc.postgresql.org/about/license.html" to "BSD-2-Clause",
         "http://www.oracle.com/technetwork/licenses/upl-license-2927578.html" to "UPL-1.0",
     )
