@@ -15,15 +15,23 @@ fun main() {
     val protocolOut = System.out
     System.setOut(System.err)
 
-    val issuerUrl = System.getenv("WALTID_ISSUER_URL") ?: "http://localhost:7005"
-    val version = IssuerClient::class.java.`package`.implementationVersion ?: "dev"
+    val version = ServiceClient::class.java.`package`.implementationVersion ?: "dev"
 
     runBlocking {
         HttpClient(Java) {
             install(HttpTimeout) { requestTimeoutMillis = 30_000 }
         }.use { http ->
             val closed = CompletableDeferred<Unit>()
-            val session = createMcpServer(IssuerClient(http, issuerUrl), version).createSession(
+            val server = createMcpServer(
+                issuer = ServiceClient(http, "Issuer API 2", env("WALTID_ISSUER_URL", "http://localhost:7005")),
+                verifier = ServiceClient(http, "Verifier API 2", env("WALTID_VERIFIER_URL", "http://localhost:7004")),
+                wallet = ServiceClient(
+                    http, "Wallet API 2", env("WALTID_WALLET_URL", "http://localhost:7006"),
+                    bearerToken = System.getenv("WALTID_WALLET_TOKEN")?.ifBlank { null },
+                ),
+                version = version,
+            )
+            val session = server.createSession(
                 StdioServerTransport(
                     input = System.`in`.asSource().buffered(),
                     output = protocolOut.asSink().buffered(),
@@ -34,3 +42,5 @@ fun main() {
         }
     }
 }
+
+private fun env(name: String, default: String) = System.getenv(name)?.ifBlank { null } ?: default
