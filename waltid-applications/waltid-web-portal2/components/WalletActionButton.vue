@@ -66,8 +66,8 @@ const eudiLabel = computed(() =>
     : "Verify with EUDI Reference Wallet",
 );
 
-const valeraLabel = computed(() =>
-  props.action === "issue" ? "Add to Valera" : "Verify with Valera",
+const valeraAction = computed(() =>
+  props.action === "issue" ? "Add to" : "Verify with",
 );
 
 const issuanceBlocked = computed(
@@ -109,10 +109,12 @@ const issuanceBlocked = computed(
   <button
     v-else-if="walletId === 'valera'"
     type="button"
-    class="btn btn-primary w-full sm:w-auto"
+    class="inline-flex h-[55px] min-w-[200px] flex-col items-center justify-center self-start rounded-full border-[1.5px] border-slate-900 bg-white px-8 leading-tight text-slate-900 disabled:opacity-60"
     :disabled="disabled"
+    :aria-label="`${valeraAction} Valera`"
     @click="emit('click')"
   >
-    {{ valeraLabel }}
+    <span class="text-xs">{{ valeraAction }}</span>
+    <span class="text-base font-bold">Valera</span>
   </button>
 </template>
