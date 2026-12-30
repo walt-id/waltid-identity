@@ -28,7 +28,6 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -458,12 +457,10 @@ private class BleMessageConnection(
                     if (reason == ProximityCloseReason.COMPLETED) {
                         try {
                             withTimeout(BLE_INACTIVITY_TIMEOUT) { raw.finish() }
-                            // Native writes may still be queued on the radio. Removing the service
-                            // immediately can truncate the response even after onNotificationSent.
-                            when (raw.bearer) {
-                                BleRawBearer.GATT -> withTimeoutOrNull(BLE_COMPLETION_DRAIN_DELAY) { closure.await() }
-                                BleRawBearer.L2CAP -> delay(BLE_COMPLETION_DRAIN_DELAY)
-                            }
+                            // A local flush or notification callback can precede the last radio
+                            // packet by several seconds. Keep the bearer alive until the reader
+                            // disconnects, with a bound for readers that wait for us to close.
+                            withTimeoutOrNull(BLE_COMPLETION_DRAIN_LIMIT) { closure.await() }
                         } catch (_: TimeoutCancellationException) {
                             finalReason = ProximityCloseReason.TIMEOUT
                             throw ProximityException(
@@ -514,7 +511,7 @@ private class BleMessageConnection(
 
     private companion object {
         val BLE_INACTIVITY_TIMEOUT = 30.seconds
-        val BLE_COMPLETION_DRAIN_DELAY = 1.seconds
+        val BLE_COMPLETION_DRAIN_LIMIT = 15.seconds
     }
 }
 
