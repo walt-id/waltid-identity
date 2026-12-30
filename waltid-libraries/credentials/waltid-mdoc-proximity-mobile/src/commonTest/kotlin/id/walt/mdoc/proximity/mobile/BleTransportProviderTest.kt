@@ -394,6 +394,27 @@ class BleTransportProviderTest {
     }
 
     @Test
+    fun `completed GATT keeps the service alive for queued notifications until disconnect or deadline`() = runTest {
+        for (disconnect in listOf(true, false)) {
+            val raw = FakeRawConnection(BleRawBearer.GATT, 20)
+            val platform = FakePlatform()
+            val prepared = provider(BleMdocRoles.CentralClient(centralUuid), platform).prepare(context, this)
+            platform.central.connection.complete(raw)
+            val connection = prepared.awaitConnection()
+            connection.send(ByteString(ByteArray(100)))
+            val start = testScheduler.currentTime
+            val closing = async { connection.close(ProximityCloseReason.COMPLETED) }
+            advanceTimeBy(250)
+            assertEquals(1, raw.finishCount)
+            assertTrue(raw.closeReasons.isEmpty())
+            if (disconnect) raw.incomingPackets.close()
+            closing.await()
+            assertEquals(if (disconnect) 250L else 1000L, testScheduler.currentTime - start)
+            assertEquals(listOf(ProximityCloseReason.COMPLETED), raw.closeReasons)
+        }
+    }
+
+    @Test
     fun `completed L2CAP connection lets the queued response reach the peer before closing`() = runTest {
         val platform = FakePlatform()
         val prepared = provider(BleMdocRoles.CentralClient(centralUuid), platform).prepare(context.copy(maximumMessageBytes = 8_192), this)

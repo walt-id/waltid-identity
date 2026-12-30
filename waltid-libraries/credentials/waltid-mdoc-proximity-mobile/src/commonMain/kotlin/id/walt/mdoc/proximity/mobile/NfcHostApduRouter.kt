@@ -11,6 +11,22 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.concurrent.Volatile
 
+/**
+ * One command reply. Pass [bytes] unchanged to the platform, then call [delivered].
+ * On failure deactivate the owning router instead. Keep command processing and writes in order.
+ */
+public class NfcHostResponse internal constructor(
+    /** Complete encoded response APDU, including the status word. */
+    public val bytes: ByteString,
+    private val delivery: CompletableDeferred<Result<Unit>>? = null,
+) {
+    /**
+     * Confirms this local write once. Only the final Handover Select read completes delivery.
+     * A platform accepting bytes gives no assurance of reader receipt or verification.
+     */
+    public fun delivered() { delivery?.complete(Result.success(Unit)) }
+}
+
 /** One of the three ISO mdoc applications routed through a single host-card session. */
 internal enum class NfcHostApplication { ENGAGEMENT, RETRIEVAL, NFC_V2 }
 
@@ -47,15 +63,25 @@ public class NfcHostApduRouter internal constructor(
     /**
      * Processes one encoded command APDU and returns the complete encoded response APDU.
      *
+     * Returning the reply counts as handoff to this caller. Hosts that write asynchronously
+     * or can report a platform write error should use [processForDelivery] instead.
      * Calls are serialized. A command received after deactivation is rejected with
      * `CONDITIONS_NOT_SATISFIED` and cannot revive the session.
      */
-    public suspend fun process(encodedCommand: ByteArray): ByteString = process(encodedCommand) {}
+    public suspend fun process(encodedCommand: ByteArray): ByteString =
+        processForDelivery(encodedCommand).also { it.delivered() }.bytes
 
-    internal suspend fun process(
+    /**
+     * Processes one command without assuming the platform accepted its response. Report each
+     * successful write with [NfcHostResponse.delivered] before the next command. Call [deactivate]
+     * on loss, write failure or abandonment so a pending handover fails promptly.
+     */
+    public suspend fun processForDelivery(encodedCommand: ByteArray): NfcHostResponse = processForDelivery(encodedCommand) {}
+
+    internal suspend fun processForDelivery(
         encodedCommand: ByteArray,
         beforeHandover: suspend () -> Unit,
-    ): ByteString = processMutex.withLock {
+    ): NfcHostResponse = processMutex.withLock {
         if (isDeactivated()) {
             return@withLock status(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
         }
@@ -96,12 +122,16 @@ public class NfcHostApduRouter internal constructor(
                 ) { identifier, message -> nfcV2.completeResponse(identifier, message).toByteArray() }
             }
         }
-        if (selection != null && NfcResponseApdu.decode(response.toByteArray()).statusWord == NfcStatusWord.SUCCESS) {
+        val success = NfcResponseApdu.decode(response.toByteArray()).statusWord == NfcStatusWord.SUCCESS
+        if (selection != null && success) {
             if (isDeactivated()) return@withLock status(NfcStatusWord.CONDITIONS_NOT_SATISFIED)
             selectedApplication = selection
             onApplicationSelected(selection)
         }
-        response
+        val delivery = if (success && application == NfcHostApplication.ENGAGEMENT) {
+            engagement?.pendingSelectDelivery
+        } else null
+        NfcHostResponse(response, delivery)
     }
 
     /**
@@ -118,13 +148,27 @@ public class NfcHostApduRouter internal constructor(
      * Clears idle per-field state before the next framework command arrives. Returns false if
      * processing is in flight or the session can no longer resume.
      */
-    internal fun tryResetAfterFieldLoss(): Boolean {
+    public fun tryResetAfterFieldLoss(): Boolean {
         if (!processMutex.tryLock()) return false
         return try {
             if (!resumableAfterFieldLoss) return false
             selectedApplication = null
             engagement?.deactivate()
             true
+        } finally {
+            processMutex.unlock()
+        }
+    }
+
+    /**
+     * Whether the host has delivered the complete Handover Select for a non-NFC bearer.
+     */
+    public suspend fun canCompleteHandoverOnFieldLoss(): Boolean {
+        if (!processMutex.tryLock()) return false
+        return try {
+            !deactivated && selectedApplication == NfcHostApplication.ENGAGEMENT &&
+                engagement?.handoverSelectDelivered == true &&
+                (retrieval == null || !canSelectApplication(NfcHostApplication.RETRIEVAL))
         } finally {
             processMutex.unlock()
         }
@@ -160,6 +204,9 @@ public class NfcHostApduRouter internal constructor(
         }
     }
 
+    internal val conventionalHandoverStarted: Boolean
+        get() = engagement?.handoverStarted == true
+
     private suspend fun isDeactivated(): Boolean = deactivationMutex.withLock { deactivated }
 
     private fun NfcCommandApdu.isSelectByName(): Boolean =
@@ -176,8 +223,8 @@ public class NfcHostApduRouter internal constructor(
         }
     }
 
-    private fun status(word: UShort): ByteString =
-        ByteString(NfcResponseApdu(statusWord = word).encode())
+    private fun status(word: UShort): NfcHostResponse =
+        NfcHostResponse(ByteString(NfcResponseApdu(statusWord = word).encode()))
 }
 
 /** Message-level connection backed by one NFC ENVELOPE/response exchange at a time. */

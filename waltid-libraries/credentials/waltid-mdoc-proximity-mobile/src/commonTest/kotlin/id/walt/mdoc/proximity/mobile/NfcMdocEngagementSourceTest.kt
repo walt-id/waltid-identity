@@ -698,6 +698,7 @@ class NfcMdocEngagementSourceTest {
             val carrier = NfcHandoverCodec.validateSelect(handoverSelect).carriers.single()
             assertEquals(ByteString("nfc".encodeToByteArray()), carrier.carrierRecord.identifier)
             assertEquals(carrier.carrierRecord.identifier, carrier.alternative.carrierDataReference)
+            assertFalse(router.canCompleteHandoverOnFieldLoss())
             assertStatus(NfcStatusWord.SUCCESS, router.process(select(MdocNfcAid.DATA_TRANSFER)))
 
             val engaged = selection.await()
@@ -850,6 +851,7 @@ class NfcMdocEngagementSourceTest {
     @Test
     fun `negotiated handover prepares only the reader-selected bearer and retains exact Hs and Hr`() = runTest {
         withKey { key ->
+            val bleReady = CompletableDeferred<Unit>()
             val readerMethod = DeviceRetrievalMethod.Ble(
                 centralMode = BleCentralMode(
                     "e4eaff772b042453451a6c2abf52f590".hexToByteArray(),
@@ -863,10 +865,10 @@ class NfcMdocEngagementSourceTest {
             val source = NfcMdocEngagementSource(
                 NfcMdocEngagementConfiguration(
                     NfcMdocEngagementScope.NfcOnly(NfcMdocEngagementProfile.Negotiated),
-                    conventionalRetrieval = null,
+                    conventionalRetrieval = DeviceRetrievalMethod.Nfc(65_535u, 65_536u),
                 ),
                 platform,
-                listOf(FakeTransportProvider(readerMethod, loopback.holder)),
+                listOf(FakeTransportProvider(readerMethod, loopback.holder, connectionReady = bleReady)),
             )
             val prepared = source.prepare(context(key), this)
             val router = platform.router
@@ -879,12 +881,15 @@ class NfcMdocEngagementSourceTest {
             )
             val exactRequest = NfcHandoverCodec.encodeRequest(listOf(readerCarrier))
 
-            assertStatus(NfcStatusWord.SUCCESS, router.process(select(MdocNfcAid.NDEF_APPLICATION)))
-            assertStatus(NfcStatusWord.SUCCESS, router.process(selectFile(0xe104)))
-            assertStatus(NfcStatusWord.SUCCESS, router.process(updateBinary(0, withNlen(serviceSelect()))))
-            assertStatus(NfcStatusWord.SUCCESS, router.process(updateBinary(0, withNlen(exactRequest))))
+            router.stageNegotiatedSelect(exactRequest)
             val staged = NfcResponseApdu.decode(router.process(readBinary(0, 65_536)).toByteArray()).data.toByteArray()
             val exactSelect = staged.copyOfRange(2, staged.size)
+            // NFC was available, but the reader selected BLE and left the field before it connected.
+            runCurrent()
+            assertFalse(selection.isCompleted)
+            assertTrue(router.canCompleteHandoverOnFieldLoss())
+            router.deactivate(ProximityCloseReason.HANDOVER_COMPLETED)
+            bleReady.complete(Unit)
             val engaged = selection.await()
 
             assertEquals(loopback.holder, engaged.connection)
@@ -913,6 +918,68 @@ class NfcMdocEngagementSourceTest {
                 platform.closeReasons,
             )
         }
+    }
+
+    @Test
+    fun `BLE ready between Hs reads cannot finish handover before the final response is sent`() = runTest {
+        withKey { key ->
+            val method = DeviceRetrievalMethod.Ble(
+                centralMode = BleCentralMode("e4eaff772b042453451a6c2abf52f590".hexToByteArray()),
+            )
+            val carrier = NfcMdocCarrierCodec.encode(
+                method, ByteString("0".encodeToByteArray()), emptyList(), NfcMdocActor.READER,
+            )
+            val request = NfcHandoverCodec.encodeRequest(listOf(carrier))
+            for (loseField in listOf(false, true)) {
+                val bleReady = CompletableDeferred<Unit>()
+                val loopback = FakeProximityLoopback.create()
+                val platform = FakeNfcPlatform()
+                val prepared = NfcMdocEngagementSource(
+                    NfcMdocEngagementConfiguration(
+                        NfcMdocEngagementScope.NfcOnly(NfcMdocEngagementProfile.Negotiated),
+                        conventionalRetrieval = null,
+                    ),
+                    platform,
+                    listOf(FakeTransportProvider(method, loopback.holder, connectionReady = bleReady)),
+                ).prepare(context(key), this)
+                val router = platform.router
+                val selection = async { runCatching { prepared.awaitConnection() } }
+                router.stageNegotiatedSelect(request)
+                assertStatus(NfcStatusWord.SUCCESS, router.process(readBinary(0, 16)))
+                runCurrent()
+                bleReady.complete(Unit)
+                runCurrent()
+                assertTrue(platform.closeReasons.isEmpty())
+                assertFalse(selection.isCompleted)
+
+                if (loseField) {
+                    assertStatus(NfcStatusWord.SUCCESS, router.process(selectFile(0xe103)))
+                    assertFalse(router.canCompleteHandoverOnFieldLoss())
+                    router.deactivate(ProximityCloseReason.PEER_DISCONNECTED)
+                    val failure = assertFailsWith<ProximityException> { selection.await().getOrThrow() }
+                    assertEquals("nfc_engagement_deactivated", failure.error.code)
+                    assertTrue(platform.closeReasons.isEmpty())
+                    prepared.close(ProximityCloseReason.PEER_DISCONNECTED)
+                    assertEquals(ProximityCloseReason.PEER_DISCONNECTED, loopback.holder.awaitClosed())
+                } else {
+                    val last = router.processForDelivery(readBinary(16, 65_536))
+                    assertStatus(NfcStatusWord.SUCCESS, last.bytes)
+                    runCurrent()
+                    assertTrue(platform.closeReasons.isEmpty())
+                    last.delivered()
+                    assertSame(loopback.holder, selection.await().getOrThrow().connection)
+                    prepared.close(ProximityCloseReason.COMPLETED)
+                    assertEquals(listOf(ProximityCloseReason.HANDOVER_COMPLETED), platform.closeReasons)
+                }
+            }
+        }
+    }
+
+    private suspend fun NfcHostApduRouter.stageNegotiatedSelect(request: ByteArray) {
+        assertStatus(NfcStatusWord.SUCCESS, process(select(MdocNfcAid.NDEF_APPLICATION)))
+        assertStatus(NfcStatusWord.SUCCESS, process(selectFile(0xe104)))
+        assertStatus(NfcStatusWord.SUCCESS, process(updateBinary(0, withNlen(serviceSelect()))))
+        assertStatus(NfcStatusWord.SUCCESS, process(updateBinary(0, withNlen(request))))
     }
 
     @Test
@@ -986,10 +1053,8 @@ class NfcMdocEngagementSourceTest {
         val router = platform.router
         val selection = async { prepared.awaitConnection() }
 
-        assertStatus(NfcStatusWord.SUCCESS, router.process(select(MdocNfcAid.NDEF_APPLICATION)))
-        assertStatus(NfcStatusWord.SUCCESS, router.process(selectFile(0xe104)))
-        assertStatus(NfcStatusWord.SUCCESS, router.process(updateBinary(0, withNlen(serviceSelect()))))
-        assertStatus(NfcStatusWord.SUCCESS, router.process(updateBinary(0, withNlen(exactRequest))))
+        router.stageNegotiatedSelect(exactRequest)
+        assertStatus(NfcStatusWord.SUCCESS, router.process(readBinary(0, 65_536)))
         val engaged = selection.await()
 
         assertEquals(loopback.holder, engaged.connection)
