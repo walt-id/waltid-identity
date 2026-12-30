@@ -142,7 +142,7 @@ For d-you, Portal2 offers the PID credential types for verification only. The Ge
 
 ### Valera interoperability
 
-Valera uses its own issuer for the mdoc and SD-JWT PID. Both include the nationality, expiry date, issuing authority and issuing country, which Valera requires. The setup script reuses the EUDI Reference issuer’s signing key and certificate when they are configured. Verification reuses the `NUXT_PID_EUDI_REF_*` values.
+Valera uses its own issuer for the mdoc and SD-JWT PID. Both include the nationality, expiry date, issuing authority and issuing country, which Valera requires. The setup script reuses the EUDI Reference issuer’s signing key and certificate when they are configured. Verification reuses the `NUXT_PID_EUDI_REF_*` values. For Valera PID-only presentation requests that contain an mdoc PID, Portal2 omits `mso_mdoc/certificate_profile` because the EUDI test CA certificate that signs the demo PID has no `qcStatements` extension and only an HTTPS CRL distribution point, where the ETSI PID profile requires HTTP or LDAP. The other default checks remain in effect. Restore the check once the issuer uses a compliant certificate.
 
 Batch, deferred and DC API flows are not offered because they have not been tested with Valera.
 

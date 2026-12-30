@@ -90,36 +90,58 @@ function withoutCertificateProfile(policies: unknown[]): unknown[] {
     !(isRecord(policy) && policy.policy === CERTIFICATE_PROFILE_POLICY));
 }
 
-/** Default German sandbox trust and the temporary mdoc certificate-profile exception. */
-export function applyDyouPidVerificationPolicies(payload: Record<string, unknown>): Record<string, unknown> {
+/** Policies and credential queries of a PID-only session; undefined when the session must stay untouched. */
+function pidOnlySession(payload: Record<string, unknown>) {
   const core = payload.core_flow;
-  if (!isRecord(core) || !isRecord(core.dcql_query)) return payload;
+  if (!isRecord(core) || !isRecord(core.dcql_query)) return undefined;
   const queries = core.dcql_query.credentials;
   // Both the issuer trust decision and VP policies must remain scoped to PID-only sessions.
   if (!Array.isArray(queries) || queries.length === 0 ||
-      !queries.every((query) => isMdocPid(query) || isSdJwtPid(query))) return payload;
+      !queries.every((query) => isMdocPid(query) || isSdJwtPid(query))) return undefined;
+  if (core.policies != null && !isRecord(core.policies)) return undefined;
+  return { core, queries, policies: { ...core.policies } as Record<string, unknown> };
+}
 
-  if (core.policies != null && !isRecord(core.policies)) return payload;
-  const policies = { ...core.policies };
-  // Preserve explicit credential policy configuration. Verifier2's defaults are signature and status.
-  if (policies.vc_policies == null && policies.specific_vc_policies == null) {
-    policies.vc_policies = ["signature", GERMAN_SANDBOX_PID_TRUST_POLICY, "credential-status"];
-  }
+/** VP policies without the mdoc certificate profile; undefined when the configured value is not recognized. */
+function vpPoliciesWithoutCertificateProfile(vp: unknown): unknown {
+  if (vp == null) return DEFAULT_VP_POLICIES_WITHOUT_CERTIFICATE_PROFILE;
+  if (Array.isArray(vp)) return withoutCertificateProfile(vp);
+  if (!isRecord(vp)) return undefined;
+  return Object.fromEntries(Object.entries(vp).map(([format, list]) =>
+    [format, Array.isArray(list) ? withoutCertificateProfile(list) : list],
+  ));
+}
 
+function omitMdocPidCertificateProfile(
+  payload: Record<string, unknown>,
+  session: NonNullable<ReturnType<typeof pidOnlySession>>,
+): Record<string, unknown> {
+  const { core, queries, policies } = session;
   if (queries.some(isMdocPid)) {
-    const vp = policies.vp_policies;
-    if (vp == null) {
-      policies.vp_policies = DEFAULT_VP_POLICIES_WITHOUT_CERTIFICATE_PROFILE;
-    } else if (Array.isArray(vp)) {
-      policies.vp_policies = withoutCertificateProfile(vp);
-    } else if (isRecord(vp)) {
-      policies.vp_policies = Object.fromEntries(Object.entries(vp).map(([format, list]) =>
-        [format, Array.isArray(list) ? withoutCertificateProfile(list) : list],
-      ));
-    } else {
-      return payload;
-    }
+    const vpPolicies = vpPoliciesWithoutCertificateProfile(policies.vp_policies);
+    if (vpPolicies === undefined) return payload;
+    policies.vp_policies = vpPolicies;
   }
-
   return { ...payload, core_flow: { ...core, policies } };
+}
+
+/** Default German sandbox trust and the temporary mdoc certificate-profile exception. */
+export function applyDyouPidVerificationPolicies(payload: Record<string, unknown>): Record<string, unknown> {
+  const session = pidOnlySession(payload);
+  if (!session) return payload;
+  // Preserve explicit credential policy configuration. Verifier2's defaults are signature and status.
+  if (session.policies.vc_policies == null && session.policies.specific_vc_policies == null) {
+    session.policies.vc_policies = ["signature", GERMAN_SANDBOX_PID_TRUST_POLICY, "credential-status"];
+  }
+  return omitMdocPidCertificateProfile(payload, session);
+}
+
+/**
+ * The EUDI test CA certificate that signs Valera's demo PIDs has no qcStatements extension and only an
+ * HTTPS CRL distribution point. The ETSI PID certificate profile requires both qcStatements and an HTTP or LDAP one.
+ */
+export function applyValeraPidVerificationPolicies(payload: Record<string, unknown>): Record<string, unknown> {
+  const session = pidOnlySession(payload);
+  if (!session || !session.queries.some(isMdocPid)) return payload;
+  return omitMdocPidCertificateProfile(payload, session);
 }

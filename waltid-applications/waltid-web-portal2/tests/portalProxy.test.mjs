@@ -263,6 +263,37 @@ test("Portal2 API proxies", { timeout: 30_000 }, async (t) => {
     }
   });
 
+  await t.test("omits only the certificate profile for Valera mdoc PID sessions", async () => {
+    const mdocPid = { id: "pid", format: "mso_mdoc", meta: { doctype_value: "eu.europa.ec.eudi.pid.1" } };
+    const sdJwtPid = { id: "sd-pid", format: "dc+sd-jwt", meta: { vct_values: ["urn:eudi:pid:1"] } };
+    const mdl = { id: "mdl", format: "mso_mdoc", meta: { doctype_value: "org.iso.18013.5.1.mDL" } };
+    async function forward(credentials, policies) {
+      const response = await post(JSON.stringify({
+        walletId: "valera",
+        flow_type: "cross_device",
+        core_flow: { dcql_query: { credentials }, policies },
+      }));
+      assert.equal(response.status, 200);
+      return JSON.parse(captured.at(-1)).core_flow.policies;
+    }
+
+    for (const credentials of [[mdocPid], [mdocPid, sdJwtPid]]) {
+      const actual = await forward(credentials);
+      assert.deepEqual(actual.vp_policies.mso_mdoc, [
+        "mso_mdoc/device-auth", "mso_mdoc/device_key_auth", "mso_mdoc/transaction-data-hash-check",
+        "mso_mdoc/issuer_auth", "mso_mdoc/issuer_signed_integrity", "mso_mdoc/mso",
+      ]);
+      assert.equal(actual.vc_policies, undefined);
+    }
+    for (const credentials of [[sdJwtPid], [mdl], [mdocPid, mdl]]) {
+      assert.equal(await forward(credentials), undefined);
+    }
+    assert.deepEqual(
+      await forward([mdocPid], { vc_policies: ["signature"], vp_policies: ["mso_mdoc/mso", "mso_mdoc/certificate_profile"] }),
+      { vc_policies: ["signature"], vp_policies: ["mso_mdoc/mso"] },
+    );
+  });
+
   await t.test("injects server-held material for signed sessions and redacts upstream responses", async () => {
     let body;
     for (const walletId of ["eudi-reference-wallet", "valera"]) {
