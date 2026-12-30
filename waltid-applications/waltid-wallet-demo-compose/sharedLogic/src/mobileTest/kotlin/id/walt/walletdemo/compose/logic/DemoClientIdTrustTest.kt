@@ -21,7 +21,7 @@ class DemoClientIdTrustTest {
             assertEquals(certificate.encodedDer, stored.encodedDer)
         }
         assertEquals(expected.map { it.encodedDer }.toSet().size, expected.size)
-        assertEquals(14, expected.size)
+        assertEquals(15, expected.size)
     }
 
     @Test

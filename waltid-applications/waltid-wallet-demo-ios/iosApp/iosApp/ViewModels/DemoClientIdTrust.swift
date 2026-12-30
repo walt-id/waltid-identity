@@ -25,6 +25,23 @@ enum DemoClientIdTrust {
         -----END CERTIFICATE-----
         """
 
+    static let sandboxTestCaPem = """
+        -----BEGIN CERTIFICATE-----
+        MIICFDCCAbqgAwIBAgIUCBDg4p9SdmAsrE/sF2VjTm4QK+wwCgYIKoZIzj0EAwIw
+        VjELMAkGA1UEBhMCUUExJzAlBgNVBAoMHkRpZ2l0YWwgSWRlbnRpdHkgUGlsb3Qg
+        U2FuZGJveDEeMBwGA1UEAwwVUWF0YXIgU2FuZGJveCBUZXN0IENBMB4XDTI2MTIx
+        MTAwMzA1NVoXDTI4MTIxMDAwNDA1NVowVjELMAkGA1UEBhMCUUExJzAlBgNVBAoM
+        HkRpZ2l0YWwgSWRlbnRpdHkgUGlsb3QgU2FuZGJveDEeMBwGA1UEAwwVUWF0YXIg
+        U2FuZGJveCBUZXN0IENBMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAETDHxag7Q
+        tpJo4XYq5K9UUQ682eDjNusZcj+40iBPAN2Ne+h9LfaqXa7KWzWN6tbO/1pZ4FJc
+        UVjE5qrPL2kc4qNmMGQwEgYDVR0TAQH/BAgwBgEB/wIBADAOBgNVHQ8BAf8EBAMC
+        AQYwHQYDVR0OBBYEFH6sTb9Wa8kLMY6RpCoAr8sJmilrMB8GA1UdIwQYMBaAFH6s
+        Tb9Wa8kLMY6RpCoAr8sJmilrMAoGCCqGSM49BAMCA0gAMEUCIQCqdeazqK0Ir+8E
+        y90zJdHDYz3QsBfz2NdRySoAT7FafQIgGVI828rKHaf+XKAvPPMwHTuEf/V+oAC/
+        BHRYOL9+zUc=
+        -----END CERTIFICATE-----
+        """
+
     static let pidCzCaPem = """
         -----BEGIN CERTIFICATE-----
         MIIC0zCCAnmgAwIBAgIUFxoZrqz1jgmJeXu6UxkuRcCgf/AwCgYIKoZIzj0EAwMw
@@ -305,6 +322,7 @@ enum DemoClientIdTrust {
     /// PEM trust anchors passed into `WalletConfiguration.clientIDTrustConfiguration`.
     static let x509TrustAnchorPems: [String] = [
         verifier2ExampleLeafPem,
+        sandboxTestCaPem,
         pidCzCaPem,
         pidEeCaPem,
         pidEuCaPem,
