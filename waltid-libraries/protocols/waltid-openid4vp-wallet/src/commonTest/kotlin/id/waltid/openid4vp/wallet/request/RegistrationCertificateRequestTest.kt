@@ -43,6 +43,7 @@ import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
 import kotlin.time.Clock
 
 class RegistrationCertificateRequestTest {
@@ -158,6 +159,40 @@ class RegistrationCertificateRequestTest {
         assertEquals(beforeCoverageFailure, statusChecks)
         DcApiWallet.resolveRequest(DcApiRequestProtocol.OPENID4VP_V1_SIGNED.value,
             buildJsonObject { put("request", signedDc) }, "https://verifier.example", trust)
+        val unsignedData = Json.parseToJsonElement(CompactJws.decodeUnverified(signedDc).payload.decodeToString()) as JsonObject
+        val shared = JsonObject(unsignedData - "client_id" - "verifier_info").toString().encodeToByteArray()
+        suspend fun signature(info: JsonArray?): JsonObject {
+            val header = buildJsonObject {
+                put("typ", "oauth-authz-req+jwt")
+                put("kid", "request-key")
+                put("client_id", "verifier")
+                if (info != null) put("verifier_info", info)
+            }
+            val (encodedHeader, _, signature) = requester.signJws(shared, header).split('.')
+            return buildJsonObject { put("protected", encodedHeader); put("signature", signature) }
+        }
+        val registered = signature(unsignedData.getValue("verifier_info") as JsonArray)
+        val withoutRegistration = signature(null)
+        fun multisigned(first: JsonObject) = buildJsonObject {
+            put("request", buildJsonObject {
+                put("payload", shared.encodeToBase64Url())
+                put("signatures", JsonArray(listOf(first, withoutRegistration)))
+            })
+        }
+        suspend fun resolveMulti(config: ClientIdTrustConfiguration, origin: String = "https://verifier.example", first: JsonObject = registered) =
+            DcApiWallet.resolveRequest(DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED.value, multisigned(first), origin, config)
+        val beforeMulti = statusChecks
+        assertFailsWith<IllegalArgumentException> { resolveMulti(trust, "https://different.example") }
+        // A second valid signature without verifier_info must not bypass a rejected registration.
+        assertFailsWith<IllegalArgumentException> { resolveMulti(trust.copy(registrationCertificates = null)) }
+        val malformed = signature(JsonArray(listOf(buildJsonObject { put("format", "registration_cert") })))
+        assertFailsWith<IllegalArgumentException> { resolveMulti(trust, first = malformed) }
+        assertEquals(beforeMulti, statusChecks)
+        val resolvedMulti = resolveMulti(trust)
+        assertNotNull(resolvedMulti.registrationExpiresAt)
+        assertEquals(beforeMulti + 1, statusChecks)
+        assertNotNull(resolvedMulti.recheckRegistrationStatus).invoke()
+        assertEquals(beforeMulti + 2, statusChecks)
         AuthorizationRequestResolver.resolveInlineRequestObject(request(token = certificate.encodeToByteArray().encodeToBase64Url()), trust)
         val beforeInvalidWrapping = statusChecks
         for (invalid in listOf("not!base64", "not-a-jwt".encodeToByteArray().encodeToBase64Url(),
@@ -167,7 +202,6 @@ class RegistrationCertificateRequestTest {
             assertFailsWith<IllegalArgumentException> { AuthorizationRequestResolver.resolveInlineRequestObject(request(token = invalid), trust) }
         }
         assertEquals(beforeInvalidWrapping, statusChecks)
-        val unsignedData = Json.parseToJsonElement(CompactJws.decodeUnverified(signedDc).payload.decodeToString()) as JsonObject
         DcApiWallet.resolveRequest(DcApiRequestProtocol.OPENID4VP_V1_UNSIGNED.value,
             JsonObject(unsignedData - "verifier_info"), "https://verifier.example", trust)
         assertFailsWith<IllegalArgumentException> {

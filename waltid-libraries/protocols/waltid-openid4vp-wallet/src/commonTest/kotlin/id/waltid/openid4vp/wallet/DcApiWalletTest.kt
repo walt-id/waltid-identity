@@ -4,6 +4,7 @@ import id.walt.cose.coseCompliantCbor
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJwe
 import id.walt.crypto2.jose.JweContentEncryption
@@ -26,6 +27,8 @@ import kotlin.time.Instant
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -97,7 +100,7 @@ class DcApiWalletTest {
             origin = "https://verifier.example",
             trustConfiguration = trust,
         )
-        listOf("openid4vp-v1-multisigned", "org-iso-mdoc", "").forEach { protocol ->
+        listOf("openid4vp-v2-multisigned", "org-iso-mdoc", "").forEach { protocol ->
             assertFailsWith<UnsupportedDcApiProtocolException>("protocol '$protocol' must be rejected") {
                 DcApiWallet.resolveRequest(
                     protocol = protocol,
@@ -105,6 +108,226 @@ class DcApiWalletTest {
                     origin = "https://verifier.example",
                 )
             }
+        }
+    }
+
+    @Test
+    fun `uniform signed type errors identify only the trusted platform interaction before claim checks`() = runTest {
+        val key = JWKKey.generate(KeyType.Ed25519)
+        val payload = """{"aud":"wrong","exp":0,"expected_origins":["https://other.example"]}"""
+        for (typ in listOf(null, "JWT")) {
+            val header = buildJsonObject { typ?.let { put("typ", it) } }
+            val compact = key.signJws(payload.encodeToByteArray(), header)
+            val signatures = listOf("first", "second").map { multiSignature(key, it, payload, typ) }
+            val multisigned = DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED
+            val request = multisignedData(payload, signatures)
+            val extension = "extension" to JsonPrimitive(true)
+            val extendedEnvelope = JsonObject(request.getValue("request").jsonObject + extension)
+            val extendedSignature = JsonObject(signatures.last() + extension)
+            for ((protocol, data) in listOf(
+                DcApiRequestProtocol.OPENID4VP_V1_SIGNED to buildJsonObject { put("request", compact) },
+                multisigned to request,
+                multisigned to buildJsonObject { put("request", extendedEnvelope) },
+                multisigned to multisignedData(payload, listOf(signatures.first(), extendedSignature)),
+            )) {
+                val error = assertFailsWith<DcApiRequestObjectTypeException> {
+                    DcApiWallet.resolveRequest(protocol.value, data, "https://VERIFIER.example:443")
+                }
+                assertEquals(typ == null, error.missing)
+                assertEquals(protocol, error.protocol)
+                assertEquals("https://verifier.example", error.origin)
+                val invalidOrigin = assertFailsWith<IllegalArgumentException> {
+                    DcApiWallet.resolveRequest(protocol.value, data, "http://insecure.example")
+                }
+                assertFalse(invalidOrigin is DcApiRequestObjectTypeException)
+            }
+        }
+    }
+
+    @Test
+    fun `malformed or unsupported compact signatures never identify a DC API type error`() = runTest {
+        val signature = ByteArray(64).encodeToBase64Url()
+        for ((header, bytes) in listOf(
+            """{"alg":"none"}""" to signature,
+            """{"alg":"HS256"}""" to signature,
+            """{"alg":"Ed448"}""" to signature,
+            """{"alg":"ES256","typ":null}""" to signature,
+            """{"alg":"ES256","typ":1}""" to signature,
+            """{"alg":"ES256","crit":["other"]}""" to signature,
+            """{"alg":"ES256"}""" to "AA",
+            """{"alg":"EdDSA"}""" to "AA",
+            """{"alg":"RS256"}""" to signature,
+        )) {
+            val compact = "${header.encodeToByteArray().encodeToBase64Url()}.e30.$bytes"
+            val error = assertFailsWith<IllegalArgumentException>(header) {
+                DcApiWallet.resolveRequest(
+                    "openid4vp-v1-signed", buildJsonObject { put("request", compact) }, "https://verifier.example",
+                )
+            }
+            assertFalse(error is DcApiRequestObjectTypeException, header)
+        }
+    }
+
+    @Test
+    fun `malformed request payloads do not qualify for the platform type error`() = runTest {
+        val key = JWKKey.generate(KeyType.Ed25519)
+        suspend fun checkMalformed(protocol: DcApiRequestProtocol, data: JsonObject) {
+            val error = assertFailsWith<IllegalArgumentException>(protocol.value) {
+                DcApiWallet.resolveRequest(protocol.value, data, "https://verifier.example")
+            }
+            assertFalse(error is DcApiRequestObjectTypeException, protocol.value)
+        }
+
+        for (payload in listOf("[]", """{"request":"nested"}""")) {
+            val compact = key.signJws(payload.encodeToByteArray(), emptyMap())
+            checkMalformed(DcApiRequestProtocol.OPENID4VP_V1_SIGNED, buildJsonObject { put("request", compact) })
+        }
+        for (payload in listOf("[]", """{"client_id":"misplaced"}""")) {
+            val signature = multiSignature(key, "verifier2", payload, "JWT")
+            checkMalformed(DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED, multisignedData(payload, listOf(signature)))
+        }
+    }
+
+    @Test
+    fun `mixed signature errors retain authentication failures and allow a trusted signer`() = runTest {
+        val key = JWKKey.generate(KeyType.Ed25519)
+        val trust = signedRequest(key).second
+        val payload = multisignedPayload().toString()
+        suspend fun resolve(vararg entries: JsonObject) = DcApiWallet.resolveRequest(
+            "openid4vp-v1-multisigned", multisignedData(payload, entries.toList()), "https://verifier.example", trust,
+        )
+        val wrongType = multiSignature(key, "verifier2", payload, "JWT")
+        val invalid = multiSignature(key, "verifier2", "$payload ")
+        val valid = multiSignature(key, "verifier2", payload)
+        assertEquals("verifier2", resolve(wrongType, valid).authorizationRequest.clientId)
+        for (entries in listOf(arrayOf(invalid, wrongType), arrayOf(wrongType, invalid))) {
+            val failure = assertFailsWith<AuthorizationRequestResolver.SignedAuthorizationRequestValidationException> {
+                resolve(*entries)
+            }
+            assertEquals(ClientIdError.InvalidSignature, failure.clientIdError)
+        }
+        for (other in listOf(
+            multiSignature(key, "verifier2", payload, null),
+            JsonObject(wrongType + ("header" to buildJsonObject { put("kid", "unprotected") })),
+            JsonObject(wrongType + ("signature" to JsonPrimitive("!"))),
+            JsonObject(wrongType - "protected"),
+        )) {
+            val failure = assertFailsWith<IllegalArgumentException> { resolve(wrongType, other) }
+            assertFalse(failure is DcApiRequestObjectTypeException)
+        }
+    }
+
+    @Test
+    fun `multisigned request uses only the authenticated signer in either position`() = runTest {
+        val first = JWKKey.generate(KeyType.Ed25519)
+        val second = JWKKey.generate(KeyType.Ed25519)
+        val trust = ClientIdTrustConfiguration(
+            preRegisteredClients = signedRequest(first, clientId = "first").second.preRegisteredClients +
+                signedRequest(second, clientId = "second", registeredMetadata = encryptionClientMetadata()).second.preRegisteredClients,
+        )
+        // Sign the exact input, including whitespace that a JSON round trip would remove.
+        val payload = " " + multisignedPayload("dc_api.jwt") + " "
+        val invalid = multiSignature(first, "first", payload + " ")
+        val valid = multiSignature(second, "second", payload)
+        for (signatures in listOf(listOf(invalid, valid), listOf(valid, invalid))) {
+            val request = DcApiWallet.resolveRequest(
+                "openid4vp-v1-multisigned", multisignedData(payload, signatures), "https://verifier.example", trust,
+            )
+            assertEquals(DcApiRequestProtocol.OPENID4VP_V1_MULTISIGNED, request.protocol)
+            assertEquals("second", request.authorizationRequest.clientId)
+            assertEquals("second", request.authorizationRequest.verifierInfo?.single()?.data)
+            assertEquals("origin:https://verifier.example", request.holderBindingAudience)
+            val success = DcApiWallet.buildResponse(request, """{"pid":["presentation"]}""")
+            assertEquals("openid4vp-v1-multisigned", success.protocol)
+            assertEquals(setOf("response"), success.data.keys)
+            assertEquals(5, success.data.getValue("response").jsonPrimitive.content.split('.').size)
+            val error = DcApiWallet.buildErrorResponse(request.protocol, WalletPresentFunctionality2.OID4VPErrorCode.INVALID_REQUEST)
+            assertEquals("openid4vp-v1-multisigned", error.protocol)
+            assertEquals(buildJsonObject { put("error", "invalid_request") }, error.data)
+        }
+    }
+
+    @Test
+    fun `multisigned request requires one valid signature over the shared payload and matching origin`() = runTest {
+        val key = JWKKey.generate(KeyType.Ed25519)
+        val trust = signedRequest(key).second
+        val payload = multisignedPayload().toString()
+        val signature = multiSignature(key, "verifier2", payload)
+        val other = multiSignature(key, "unregistered", payload)
+        suspend fun resolve(data: JsonObject, origin: String = "https://verifier.example") =
+            DcApiWallet.resolveRequest("openid4vp-v1-multisigned", data, origin, trust)
+
+        val data = multisignedData(payload, listOf(other, signature))
+        assertEquals("verifier2", resolve(data).authorizationRequest.clientId)
+        val malformed = JsonObject(signature + ("protected" to JsonPrimitive("_w")))
+        assertEquals("verifier2", resolve(multisignedData(payload, listOf(malformed, signature))).authorizationRequest.clientId)
+        assertEquals("verifier2", resolve(multisignedData(payload, listOf(JsonPrimitive(false), signature))).authorizationRequest.clientId)
+        assertFailsWith<DcApiOriginMismatchException> { resolve(data, "https://other.example") }
+        val invalid = assertFailsWith<AuthorizationRequestResolver.SignedAuthorizationRequestValidationException> {
+            resolve(multisignedData(payload.replace("nonce-123", "nonce-456"), listOf(other, signature)))
+        }
+        assertEquals(ClientIdError.InvalidSignature, invalid.clientIdError)
+        assertFailsWith<IllegalArgumentException> { resolve(multisignedData(payload, listOf(other))) }
+        assertFailsWith<IllegalArgumentException> { resolve(multisignedData(payload, emptyList())) }
+        assertFailsWith<IllegalArgumentException> { resolve(unsignedRequestData()) }
+        assertFailsWith<IllegalArgumentException> { resolve(signedRequest(key).first) }
+        assertFailsWith<IllegalArgumentException> {
+            resolve(JsonObject(data + ("request_uri" to JsonPrimitive("https://verifier.example/request"))))
+        }
+    }
+
+    @Test
+    fun `multisigned requests reject misplaced parameters while accepting unrelated extensions`() = runTest {
+        val key = JWKKey.generate(KeyType.Ed25519)
+        val trust = signedRequest(key).second
+        val payload = multisignedPayload().toString()
+        val signature = multiSignature(key, "verifier2", payload)
+        val jws = multisignedData(payload, listOf(signature)).getValue("request").jsonObject
+        suspend fun resolve(request: JsonObject) = DcApiWallet.resolveRequest(
+            "openid4vp-v1-multisigned", buildJsonObject { put("request", request) }, "https://verifier.example", trust,
+        )
+
+        assertEquals("verifier2", resolve(JsonObject(jws + ("extension" to JsonPrimitive(true)))).authorizationRequest.clientId)
+        for (field in listOf("client_id", "nonce", "protected", "signature", "header")) {
+            assertFailsWith<IllegalArgumentException>(field) { resolve(JsonObject(jws + (field to JsonPrimitive("extra")))) }
+        }
+        val unsignedIdentity = JsonObject(signature + ("client_id" to JsonPrimitive("other")))
+        val emptyHeader = JsonObject(signature + ("header" to buildJsonObject {}))
+        for (invalid in listOf(unsignedIdentity, emptyHeader)) {
+            assertFailsWith<IllegalArgumentException> {
+                resolve(JsonObject(jws + ("signatures" to JsonArray(listOf(invalid)))))
+            }
+            val mixed = JsonObject(jws + ("signatures" to JsonArray(listOf(invalid, signature))))
+            assertEquals("verifier2", resolve(mixed).authorizationRequest.clientId)
+        }
+    }
+
+    @Test
+    fun `multisigned request enforces parameter placement type audience and time`() = runTest {
+        val key = JWKKey.generate(KeyType.Ed25519)
+        val trust = signedRequest(key).second
+        suspend fun resolve(payload: String, signature: JsonObject) = DcApiWallet.resolveRequest(
+            "openid4vp-v1-multisigned", multisignedData(payload, listOf(signature)), "https://verifier.example", trust,
+        )
+        val claims = multisignedPayload()
+        for ((field, value) in mapOf(
+            "client_id" to JsonPrimitive("different"), "verifier_info" to JsonArray(emptyList()),
+            "trust_chain" to JsonArray(emptyList()), "aud" to JsonPrimitive("other"), "exp" to JsonPrimitive(0),
+        )) {
+            val payload = JsonObject(claims + (field to value)).toString()
+            assertFailsWith<IllegalArgumentException>(field) { resolve(payload, multiSignature(key, "verifier2", payload)) }
+        }
+        val payload = claims.toString()
+        for (typ in listOf("JWT", null)) {
+            assertFailsWith<IllegalArgumentException> { resolve(payload, multiSignature(key, "verifier2", payload, typ)) }
+        }
+        val signature = multiSignature(key, "verifier2", payload)
+        assertFailsWith<IllegalArgumentException> {
+            resolve(payload, JsonObject(signature + ("header" to buildJsonObject { put("client_id", "other") })))
+        }
+        val missingNonce = JsonObject(claims - "nonce").toString()
+        assertFailsWith<DcApiMissingNonceException> {
+            resolve(missingNonce, multiSignature(key, "verifier2", missingNonce))
         }
     }
 
@@ -129,7 +352,7 @@ class DcApiWalletTest {
     fun `signed request rejects an origin missing from expected origins`() = runTest {
         val key = JWKKey.generate(KeyType.Ed25519)
         val (data, trust) = signedRequest(key, origin = "https://verifier.example")
-        assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<DcApiOriginMismatchException> {
             DcApiWallet.resolveRequest(
                 protocol = "openid4vp-v1-signed",
                 data = data,
@@ -137,6 +360,24 @@ class DcApiWalletTest {
                 trustConfiguration = trust,
             )
         }
+    }
+
+    @Test
+    fun `missing nonce is only identified after protocol and platform checks`() = runTest {
+        val data = JsonObject(unsignedRequestData() - "nonce")
+        val missing = assertFailsWith<DcApiMissingNonceException> {
+            DcApiWallet.resolveRequest("openid4vp-v1-unsigned", data, "https://verifier.example")
+        }
+        assertEquals(OpenID4VPResponseMode.DC_API, missing.responseMode)
+        val invalidOrigin = assertFailsWith<IllegalArgumentException> {
+            DcApiWallet.resolveRequest("openid4vp-v1-unsigned", data, "http://insecure.example")
+        }
+        assertFalse(invalidOrigin is DcApiMissingNonceException)
+        val invalidMode = assertFailsWith<IllegalArgumentException> {
+            val redirect = JsonObject(data + ("response_mode" to JsonPrimitive("direct_post")))
+            DcApiWallet.resolveRequest("openid4vp-v1-unsigned", redirect, "https://verifier.example")
+        }
+        assertFalse(invalidMode is DcApiMissingNonceException)
     }
 
     @Test
@@ -568,6 +809,43 @@ class DcApiWalletTest {
             "206b7a9625010915900a6fd3a3ef28b0ece0ec15c4207ad74f731f6ed03f73e5",
             transcript.oid4VPHandover?.infoHash?.toHexString(),
         )
+    }
+
+    private fun multisignedPayload(mode: String = "dc_api"): JsonObject = buildJsonObject {
+        unsignedRequestData().forEach { (name, value) -> put(name, value) }
+        put("response_mode", mode)
+        put("aud", AuthorizationRequestResolver.DEFAULT_REQUEST_OBJECT_AUDIENCE)
+        put("expected_origins", buildJsonArray { add(JsonPrimitive("https://verifier.example")) })
+    }
+
+    private suspend fun multiSignature(
+        key: JWKKey,
+        clientId: String,
+        payload: String,
+        typ: String? = "oauth-authz-req+jwt",
+    ): JsonObject {
+        val header = buildJsonObject {
+            typ?.let { put("typ", it) }
+            put("client_id", clientId)
+            put("verifier_info", buildJsonArray {
+                add(buildJsonObject {
+                    put("format", "jwt")
+                    put("data", clientId)
+                })
+            })
+        }
+        val (encodedHeader, _, signature) = key.signJws(payload.encodeToByteArray(), header).split('.')
+        return buildJsonObject {
+            put("protected", encodedHeader)
+            put("signature", signature)
+        }
+    }
+
+    private fun multisignedData(payload: String, signatures: List<JsonElement>): JsonObject = buildJsonObject {
+        put("request", buildJsonObject {
+            put("payload", payload.encodeToByteArray().encodeToBase64Url())
+            put("signatures", JsonArray(signatures))
+        })
     }
 
     private suspend fun signedRequest(

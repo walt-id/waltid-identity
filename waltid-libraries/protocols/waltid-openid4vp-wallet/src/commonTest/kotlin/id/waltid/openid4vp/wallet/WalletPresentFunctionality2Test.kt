@@ -5,6 +5,7 @@ import id.walt.credentials.signatures.JwtCredentialSignature
 import id.walt.crypto.keys.KeyType
 import id.walt.crypto.keys.jwk.JWKKey
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64Url
+import id.walt.crypto.utils.Base64Utils.encodeToBase64Url
 import id.walt.crypto2.CryptoRuntime
 import id.walt.crypto2.jose.CompactJws
 import id.walt.crypto2.jose.JwsAlgorithm
@@ -43,6 +44,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.io.encoding.Base64
 import kotlin.test.*
+import kotlin.time.Instant
 
 @OptIn(ExperimentalSerializationApi::class)
 class WalletPresentFunctionality2Test {
@@ -115,6 +117,52 @@ class WalletPresentFunctionality2Test {
     }
 
     @Test
+    fun missingNonceAndInvalidTransactionDataAreDistinctLocalRejections() = runTest {
+        val holderKey = JWKKey.generate(KeyType.Ed25519)
+        val target = "https://wallet.example/callback"
+        val request = AuthorizationRequest(
+            clientId = "redirect_uri:$target",
+            responseMode = OpenID4VPResponseMode.FRAGMENT,
+            redirectUri = target,
+            nonce = "nonce",
+            dcqlQuery = DcqlQuery(credentials = listOf(CredentialQuery(id = "pid", format = CredentialFormat.DC_SD_JWT, meta = NoMeta))),
+        )
+        suspend fun rejection(
+            invalid: AuthorizationRequest,
+            registrationExpiresAt: Instant? = null,
+        ) = assertFailsWith<IllegalArgumentException> {
+            WalletPresentFunctionality2.walletPresentHandling(
+                holderKey = holderKey,
+                holderDid = null,
+                presentationRequestUrl = Url("openid4vp://authorize"),
+                resolvedAuthorizationRequest = ResolvedAuthorizationRequest.Plain(
+                    invalid,
+                    AuthenticatedClientFacts.redirectUriBound(invalid).copy(registrationExpiresAt = registrationExpiresAt),
+                ),
+                selectCredentialsForQuery = { fail("Rejected requests must stop before credential selection") },
+                holderPoliciesToRun = null,
+                runPolicies = null,
+                transactionDataTypeRegistry = TransactionDataTypeRegistry(emptySet()),
+            ).getOrThrow()
+        }
+
+        for (nonce in listOf(null, " ")) {
+            val failure = rejection(request.copy(nonce = nonce))
+            assertIs<WalletPresentFunctionality2.MissingNonceException>(failure)
+            assertEquals("Authorization Request nonce is required", failure.message)
+        }
+        val transaction = """{"type":"unknown","credential_ids":["pid"]}""".encodeToByteArray().encodeToBase64Url()
+        val unsupported = request.copy(transactionData = listOf(transaction))
+        val failure = rejection(unsupported)
+        assertIs<WalletPresentFunctionality2.InvalidTransactionDataException>(failure)
+        assertEquals("Unsupported transaction_data type: unknown", failure.message)
+
+        val expired = rejection(unsupported, registrationExpiresAt = Instant.fromEpochSeconds(0))
+        assertFalse(expired is WalletPresentFunctionality2.InvalidTransactionDataException)
+        assertTrue(expired.message.orEmpty().contains("registration expired"))
+    }
+
+    @Test
     fun resolvedRequestWithInvalidWebCallbackFailsBeforeCredentialSelection() = runTest {
         val holderKey = JWKKey.generate(KeyType.Ed25519)
         val query = DcqlQuery(credentials = listOf(CredentialQuery(id = "pid", format = CredentialFormat.DC_SD_JWT, meta = NoMeta)))
@@ -142,6 +190,8 @@ class WalletPresentFunctionality2Test {
                 ).getOrThrow()
             }
             assertTrue(failure.message.orEmpty().contains("redirect_uri must be an absolute callback"))
+            assertFalse(failure is WalletPresentFunctionality2.MissingNonceException)
+            assertFalse(failure is WalletPresentFunctionality2.InvalidTransactionDataException)
         }
     }
 

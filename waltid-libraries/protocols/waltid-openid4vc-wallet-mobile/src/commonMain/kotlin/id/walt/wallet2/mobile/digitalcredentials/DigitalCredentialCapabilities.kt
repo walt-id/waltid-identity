@@ -14,7 +14,7 @@ public object DigitalCredentialProtocols {
      * IdentityDocumentServices exposes mdoc requests only.
      */
     public const val OPENID4VP_SIGNED: String = "openid4vp-v1-signed"
-    /** Multi-signed OpenID4VP Digital Credentials protocol identifier. Not supported. */
+    /** Multi-signed OpenID4VP Digital Credentials protocol identifier for JWS JSON requests. */
     public const val OPENID4VP_MULTISIGNED: String = "openid4vp-v1-multisigned"
     /** [ISO 18013-7](https://www.iso.org/standard/91154.html) Annex C. Always review in the app. */
     public const val ISO_MDOC_ANNEX_C: String = "org-iso-mdoc"

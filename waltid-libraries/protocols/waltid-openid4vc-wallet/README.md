@@ -236,6 +236,22 @@ val result = WalletPresentationHandler.presentCredential(wallet, request) { even
 println("Presentation submitted to: ${result.redirectUri}")
 ```
 
+#### Digital Credentials API preview outcomes
+
+Platform adapters can call `WalletPresentationHandler.previewDcApiPresentationOutcome` with
+a `PreviewDcApiPresentationRequest` and their `transactionDataTypeRegistry`. Use the platform's
+verified origin and preserve its selected credential IDs. The call sends no response.
+
+| Outcome | Adapter action |
+|---|---|
+| `Ready` | Show the preview and obtain approval before disclosure. |
+| `RequestError` | For a missing nonce or invalid transaction data, offer the holder a choice. Only return the supplied response through the original platform interaction if the holder agrees. |
+| `HolderInteractionRequired` | Unrestricted discovery found no required combination. Keep this local. No refusal has occurred. |
+
+Authentication failures, restricted or incomplete discovery without a match, and wallet
+failures can still throw. Never translate those exceptions into holder decisions.
+Existing callers of `previewDcApiPresentation` keep its throwing behavior.
+
 ### Isolated Step-by-Step Flows
 
 For UIs that need fine-grained control, each protocol step can be called individually:
