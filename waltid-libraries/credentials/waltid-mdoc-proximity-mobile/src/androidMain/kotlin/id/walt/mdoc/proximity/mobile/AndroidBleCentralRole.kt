@@ -288,6 +288,9 @@ internal class AndroidCentralGattSession(
         }
         val connected = awaitOperation<AndroidGattOperation.Connected>()
         requireGattSuccess(connected.status, "connection")
+        // This connection is only held for the foreground exchange. Android can decline
+        // the priority hint without preventing MTU negotiation or transfer.
+        gatt.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
         if (gatt.requestMtu(515)) {
             val result = awaitOperation<AndroidGattOperation.MtuChanged>()
             if (result.status == BluetoothGatt.GATT_SUCCESS) mtu = result.mtu
