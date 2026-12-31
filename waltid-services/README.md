@@ -100,6 +100,11 @@ Web3 login microservice. Provides authentication services using Web3 wallet sign
 
 ### Supporting Services
 
+### [🟢 waltid-mcp-server](./waltid-mcp-server)
+Model Context Protocol (MCP) server for AI assistants. Exposes issuance, wallet and verification tools that call Issuer API 2, Verifier API 2 and Wallet API v2. Runs locally over stdio.
+
+**Use when:** You want an AI assistant to work with a local Community Stack during development, using test data.
+
 ### [🟢 waltid-openid4vp-conformance-runners](./waltid-openid4vp-conformance-runners)
 OpenID4VP conformance testing utilities. Provides tools and instructions for running the official OpenID Conformance Suite against walt.id OpenID4VP implementations.
 
