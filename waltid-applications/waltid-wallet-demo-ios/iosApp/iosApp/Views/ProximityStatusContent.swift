@@ -25,6 +25,15 @@ struct ProximityTerminalContent: View {
     var receipt: ProximitySharingReceipt? = nil
     var credentialDetailsByID: [String: CredentialDetails] = [:]
 
+    static func cancelled(sentResponses: Int) -> Self {
+        if sentResponses > 0 {
+            return Self(title: String(localized: "Stopped waiting"),
+                        message: String(localized: "The reader may already have received your data."))
+        }
+        return Self(title: String(localized: "Presentation cancelled"),
+                    message: String(localized: "The nearby presentation was closed."))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(title).font(.title2.bold()).accessibilityAddTraits(.isHeader)

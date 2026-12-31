@@ -219,10 +219,7 @@ struct ProximityPresentationView: View {
                     ProximityUnsatisfiedRequestContent(request: request)
                 }
             case .cancelled:
-                ProximityTerminalContent(
-                    title: String(localized: "Presentation cancelled"),
-                    message: String(localized: "The nearby presentation was closed.")
-                )
+                ProximityTerminalContent.cancelled(sentResponses: viewModel.sentResponses)
             case .failed(let error):
                 ProximityFailureContent(message: error.message)
             }

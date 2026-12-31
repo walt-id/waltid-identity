@@ -201,10 +201,17 @@ internal fun WalletDemoProximityScreen(
                         message = stringResource(Res.string.proximity_declined_message),
                         details = { ProximityUnsatisfiedRequestContent(sessionState.unsatisfiedRequest) },
                     )
-                    ProximityState.Cancelled -> ProximityTerminalContent(
-                        title = stringResource(Res.string.proximity_cancelled_title),
-                        message = stringResource(Res.string.proximity_cancelled_message),
-                    )
+                    ProximityState.Cancelled -> if (state.sentResponses > 0) {
+                        ProximityTerminalContent(
+                            title = stringResource(Res.string.proximity_stopped_waiting_title),
+                            message = stringResource(Res.string.proximity_stopped_waiting_message),
+                        )
+                    } else {
+                        ProximityTerminalContent(
+                            title = stringResource(Res.string.proximity_cancelled_title),
+                            message = stringResource(Res.string.proximity_cancelled_message),
+                        )
+                    }
                     is ProximityState.Failed -> ProximityFailedContent(sessionState.error)
                 }
                 EarlierResponses(state)

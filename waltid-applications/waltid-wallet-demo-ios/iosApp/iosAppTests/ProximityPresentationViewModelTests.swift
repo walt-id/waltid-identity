@@ -41,6 +41,29 @@ final class ProximityPresentationViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testClosingAfterHandoffExplainsThatTheReaderMayHaveReceivedTheData() async throws {
+        let review = combinedProximityReview()
+        let receipt = WalletSDK.ProximitySharingReceipt(review: review, submission: try fixtureSubmission(review),
+            approvalTiming: .duringConnection, completedAt: Date())
+        let session = FakeProximitySession(delivery: .init(receipts: [receipt], unconfirmedExchange: nil))
+        let client = FakeProximityWalletClient(session: session)
+        let model = ProximityPresentationViewModel(client: client, hostActions: FakeProximityHostActionExecutor())
+        model.start()
+        try await chooseConnectionAndWaitForStart(model, client: client, count: 1)
+        await session.emit(.sendingResponse(exchange: 1))
+        try await waitUntil { model.sessionState == .sendingResponse(exchange: 1) }
+        model.requestClose()
+        try await waitUntil { model.sessionState == .cancelled }
+        XCTAssertFalse(model.deliveryUncertain)
+        XCTAssertEqual(model.sentResponses, 1)
+        let content = ProximityTerminalContent.cancelled(sentResponses: model.sentResponses)
+        XCTAssertEqual(content.title, "Stopped waiting")
+        XCTAssertEqual(content.message, "The reader may already have received your data.")
+        model.requestClose()
+        try await waitUntil { !model.active }
+    }
+
+    @MainActor
     func testOneCloseCancelsOnceAndKeepsTaskVisibleUntilCleanup() async throws {
         let session = FakeProximitySession(suspendClose: true)
         let client = FakeProximityWalletClient(session: session)
@@ -449,6 +472,8 @@ final class ProximityPresentationViewModelTests: XCTestCase {
         await session.emit(.cancelled)
         try await waitUntil { viewModel.isTerminal }
         XCTAssertEqual(viewModel.sessionState, .cancelled)
+        XCTAssertEqual(ProximityTerminalContent.cancelled(sentResponses: viewModel.sentResponses).title,
+                       "Presentation cancelled")
     }
 
     @MainActor

@@ -26,6 +26,8 @@
     <string name="proximity_delivery_uncertain">The reader may have received this response. Check with the reader before sharing again.</string>
     <string name="proximity_cancelled_message">The nearby presentation was closed.</string>
     <string name="proximity_cancelled_title">Presentation cancelled</string>
+    <string name="proximity_stopped_waiting_title">Stopped waiting</string>
+    <string name="proximity_stopped_waiting_message">The reader may already have received your data.</string>
     <string name="proximity_check_again">Check again</string>
     <string name="proximity_checking_device">Checking this device…</string>
     <string name="proximity_certificate_path">Certificate path</string>
