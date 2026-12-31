@@ -15,6 +15,7 @@ import id.walt.mdoc.proximity.EngagementContext
 import id.walt.mdoc.proximity.MdocEngagementMode
 import id.walt.mdoc.proximity.MdocProximityProfile
 import id.walt.mdoc.proximity.ProximityCloseReason
+import id.walt.mdoc.proximity.ReaderResponseConnection
 import id.walt.mdoc.proximity.ProximityError
 import id.walt.mdoc.proximity.ProximityException
 import id.walt.mdoc.proximity.ProximityTransportKind
@@ -30,6 +31,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -394,6 +396,21 @@ class BleTransportProviderTest {
     }
 
     @Test
+    fun `reader only waits for a write after the response`() = runTest {
+        for (sendTermination in listOf(false, true)) {
+            val raw = FakeRawConnection(BleRawBearer.GATT, 20)
+            val connection = BleMessageConnection(raw, 1024, reader = true)
+            connection.send(ByteString(byteArrayOf(1)))
+            raw.incomingPackets.send(byteArrayOf(0, 42))
+            assertEquals(ByteString(byteArrayOf(42)), connection.receive())
+            if (sendTermination) connection.send(ByteString(byteArrayOf(2)))
+            val start = testScheduler.currentTime
+            connection.close(ProximityCloseReason.COMPLETED)
+            assertEquals(if (sendTermination) 1000L else 0L, testScheduler.currentTime - start)
+        }
+    }
+
+    @Test
     fun `completed GATT keeps the service alive for queued notifications until disconnect or deadline`() = runTest {
         for (disconnect in listOf(true, false)) {
             val raw = FakeRawConnection(BleRawBearer.GATT, 20)
@@ -463,6 +480,96 @@ class BleTransportProviderTest {
     }
 
     @Test
+    fun `partial L2CAP response reports received and declared frame sizes and never discloses content`() = runTest {
+        val raw = FakeRawConnection(BleRawBearer.L2CAP, null)
+        val role = FakePreparedRole(BlePlatformRole.CENTRAL_CLIENT).also { it.connection.complete(raw) }
+        val connection = connectReader { role } as ReaderBleConnection
+        val frame = BleL2capMessageCodec.encode(ByteString(ByteArray(7_744)), 8_192)
+        assertNull(connection.incompleteFrameBytes)
+        repeat(4) { read -> raw.incomingPackets.send(frame.copyOfRange(read * 1_251, (read + 1) * 1_251)) }
+        raw.incomingPackets.close()
+        val failure = assertFailsWith<ProximityException> { connection.receive() }
+        assertEquals("truncated_ble_message", failure.error.code)
+        assertEquals(5_004L, connection.receivedBytes)
+        assertEquals(4, connection.readCount)
+        assertEquals(7_748L, connection.incompleteFrameBytes)
+        connection.close(ProximityCloseReason.PROTOCOL_ERROR)
+    }
+
+    @Test
+    fun `reader reassembles a fragmented L2CAP response and closes without a spurious drain`() = runTest {
+        val raw = FakeRawConnection(BleRawBearer.L2CAP, null)
+        val role = FakePreparedRole(BlePlatformRole.PERIPHERAL_SERVER).also { it.connection.complete(raw) }
+        val connection = connectReader { role } as ReaderBleConnection
+        connection.send(ByteString(byteArrayOf(1)))
+        val document = ByteString(ByteArray(8_169) { it.toByte() })
+        val bytes = BleL2capMessageCodec.encode(document, 16_384)
+        raw.incomingPackets.send(bytes.copyOfRange(0, 2))
+        raw.incomingPackets.send(bytes.copyOfRange(2, 1024))
+        raw.incomingPackets.send(bytes.copyOfRange(1024, bytes.size))
+        var receipts = 0
+        assertEquals(document, connection.receiveResponse { receipts++ })
+        assertEquals(1, receipts)
+        assertTrue(connection.usesL2cap)
+        assertFalse(connection.readerIsCentral)
+        assertEquals(3, connection.readCount)
+        assertEquals(bytes.size.toLong(), connection.receivedBytes)
+        connection.close(ProximityCloseReason.COMPLETED)
+        assertEquals(0L, testScheduler.currentTime)
+        assertEquals(listOf(ProximityCloseReason.COMPLETED), role.closeReasons)
+    }
+
+    @Test
+    fun `reader allows consent then drains a final response after peer termination without writing a second End`() = runTest {
+        val raw = FakeRawConnection(BleRawBearer.GATT, 20)
+        val role = FakePreparedRole(BlePlatformRole.CENTRAL_CLIENT).also { it.connection.complete(raw) }
+        val connection = connectReader { role }
+        var receipts = 0
+        val response = async { (connection as ReaderResponseConnection).receiveResponse { receipts++ } }
+        advanceTimeBy(45_000)
+        assertEquals(0, receipts)
+        raw.incomingPackets.send(byteArrayOf(1, 41))
+        runCurrent()
+        assertEquals(1, receipts)
+        raw.incomingPackets.send(byteArrayOf(0, 42))
+        raw.incomingPackets.close()
+        assertEquals(ByteString(byteArrayOf(41, 42)), response.await())
+        assertEquals(1, receipts)
+        connection.close(ProximityCloseReason.COMPLETED)
+        assertEquals(0, raw.finishCount)
+        assertEquals(listOf(ProximityCloseReason.COMPLETED), role.closeReasons)
+    }
+
+    @Test
+    fun `reader reports the last lost fragment immediately on End or after inactivity without End`() = runTest {
+        for (end in listOf(true, false)) {
+            val raw = FakeRawConnection(BleRawBearer.GATT, 20)
+            val role = FakePreparedRole(BlePlatformRole.PERIPHERAL_SERVER).also { it.connection.complete(raw) }
+            val connection = connectReader { role }
+            val started = testScheduler.currentTime
+            raw.incomingPackets.send(byteArrayOf(1, 41))
+            if (end) raw.incomingPackets.close()
+            val failure = assertFailsWith<ProximityException> { connection.receive() }
+            assertEquals(if (end) "truncated_ble_message" else "ble_inactivity_timeout", failure.error.code)
+            assertEquals(2L, (connection as ReaderBleConnection).receivedBytes)
+            assertEquals(1, connection.readCount)
+            assertFalse(connection.usesL2cap)
+            assertEquals(if (end) 0L else 30_000L, testScheduler.currentTime - started)
+            connection.close(ProximityCloseReason.CANCELLED)
+        }
+    }
+
+    @Test
+    fun `reader consent wait preserves the outer session deadline`() = runTest {
+        val raw = FakeRawConnection(BleRawBearer.GATT, 20)
+        val role = FakePreparedRole(BlePlatformRole.CENTRAL_CLIENT).also { it.connection.complete(raw) }
+        val connection = connectReader { role }
+        assertNull(withTimeoutOrNull(500) { connection.receive() ?: error("Unexpected disconnect") })
+        connection.close(ProximityCloseReason.TIMEOUT)
+        assertEquals(listOf(ProximityCloseReason.TIMEOUT), raw.closeReasons)
+    }
+
+    @Test
     fun `session cancellation closes every prepared role idempotently`() = runTest {
         val platform = FakePlatform()
         val sessionJob = Job()
@@ -486,7 +593,7 @@ class BleTransportProviderTest {
     )
 }
 
-private class FakePlatform(
+internal class FakePlatform(
     var platformCapability: BleProximityAvailability = BleProximityAvailability.Available,
 ) : BlePlatformAdapter {
     val central = FakePreparedRole(BlePlatformRole.CENTRAL_CLIENT)
@@ -522,7 +629,7 @@ private class FakePlatform(
     }
 }
 
-private class FakePreparedRole(
+internal class FakePreparedRole(
     override val role: BlePlatformRole,
     override val l2capPsm: UInt? = null,
 ) : BlePreparedPlatformRole {
@@ -542,7 +649,7 @@ private class FakePreparedRole(
     }
 }
 
-private class FakeRawConnection(
+internal class FakeRawConnection(
     override val bearer: BleRawBearer,
     override val maximumGattPacketBytes: Int?,
     capacity: Int = Channel.UNLIMITED,

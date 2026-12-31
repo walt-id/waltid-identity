@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 internal class DefaultBleProximityTransportProvider(
@@ -316,9 +317,10 @@ private class PreparedBleTransport(
     }
 }
 
-private class BleMessageConnection(
+internal class BleMessageConnection(
     private val raw: BleRawConnection,
     maximumMessageBytes: Int,
+    private val reader: Boolean = false,
 ) : ProximityConnection {
     override val kind: ProximityTransportKind = ProximityTransportKind.BLE
     private val sendMutex = Mutex()
@@ -329,6 +331,12 @@ private class BleMessageConnection(
     private val decodedL2cap = ArrayDeque<ByteString>()
     private val maximumMessageBytes = maximumMessageBytes
     private var closed = false
+    private var readerWritePending = false
+    internal var receivedBytes = 0L
+        private set
+    internal var readCount = 0
+        private set
+    internal val incompleteFrameBytes: Long? get() = l2capDecoder.incompleteFrameBytes
     private val closure = CompletableDeferred<ProximityCloseReason>()
 
     init {
@@ -337,20 +345,28 @@ private class BleMessageConnection(
 
     override suspend fun awaitClosed(): ProximityCloseReason = closure.await()
 
-    override suspend fun receive(): ByteString? {
+    override suspend fun receive(): ByteString? = receiveResponse {}
+
+    internal suspend fun receiveResponse(onFirstFragment: () -> Unit): ByteString? {
         if (!receiveMutex.tryLock()) throw ProximityException(
             ProximityError.Transport("concurrent_receive", "A BLE connection supports one receive consumer")
         )
         try {
             decodedL2cap.removeFirstOrNull()?.let { return it }
+            // The reader session deadline covers holder consent before the first response packet.
+            var timeout = if (reader) Duration.INFINITE else BLE_INACTIVITY_TIMEOUT
             while (true) {
-                val result = try {
-                    withTimeout(BLE_INACTIVITY_TIMEOUT) { raw.incoming.receiveCatching() }
-                } catch (_: TimeoutCancellationException) {
-                    terminate(ProximityCloseReason.TIMEOUT)
-                    throw ProximityException(
-                        ProximityError.Transport("ble_inactivity_timeout", "The BLE peer was inactive for 30 seconds")
-                    )
+                // Bursts of portrait data can already be in the queue. Only start an inactivity
+                // timer when the next packet actually requires waiting.
+                currentCoroutineContext().ensureActive()
+                val queued = raw.incoming.tryReceive()
+                val result = if (queued.isSuccess || queued.isClosed) queued else {
+                    withTimeoutOrNull(timeout) { raw.incoming.receiveCatching() } ?: run {
+                        terminate(ProximityCloseReason.TIMEOUT)
+                        throw ProximityException(
+                            ProximityError.Transport("ble_inactivity_timeout", "The BLE peer was inactive for 30 seconds")
+                        )
+                    }
                 }
                 if (result.isClosed) {
                     result.exceptionOrNull()?.let { failure ->
@@ -382,14 +398,24 @@ private class BleMessageConnection(
                     return null
                 }
                 val bytes = result.getOrThrow()
+                if (reader) {
+                    receivedBytes += bytes.size
+                    readCount++
+                    if (timeout == Duration.INFINITE) onFirstFragment()
+                }
+                timeout = BLE_INACTIVITY_TIMEOUT
                 try {
-                    when (raw.bearer) {
-                        BleRawBearer.GATT -> gattCodec.decode(bytes)?.let { return it }
+                    val message = when (raw.bearer) {
+                        BleRawBearer.GATT -> gattCodec.decode(bytes)
                         BleRawBearer.L2CAP -> {
                             decodedL2cap.addAll(l2capDecoder.feed(bytes))
-                            decodedL2cap.removeFirstOrNull()?.let { return it }
+                            decodedL2cap.removeFirstOrNull()
                         }
-                    }
+                    } ?: continue
+                    // The reader request reached the holder. Only a subsequent outbound
+                    // termination needs time to drain before close.
+                    if (reader) closeMutex.withLock { readerWritePending = false }
+                    return message
                 } catch (failure: ProximityException) {
                     if (failure.error is ProximityError.Protocol) terminate(ProximityCloseReason.PROTOCOL_ERROR)
                     throw failure
@@ -403,6 +429,7 @@ private class BleMessageConnection(
     override suspend fun send(message: ByteString) = sendMutex.withLock {
         closeMutex.withLock {
             if (closed) throw ProximityException(ProximityError.Transport("ble_closed", "The BLE connection is closed"))
+            if (reader) readerWritePending = true
         }
         try {
             when (raw.bearer) {
@@ -455,7 +482,16 @@ private class BleMessageConnection(
             if (shouldClose) {
                 var finalReason = reason
                 try {
-                    if (reason == ProximityCloseReason.COMPLETED) {
+                    if (reader) {
+                        // The reader engine handles ISO termination. The holder can disconnect as
+                        // soon as it sends the final response. A second GATT End could turn a valid
+                        // presentation into a write failure. Allow queued final writes to drain.
+                        if (closeMutex.withLock { readerWritePending } &&
+                            (reason == ProximityCloseReason.COMPLETED || reason == ProximityCloseReason.PROTOCOL_ERROR)
+                        ) {
+                            withTimeoutOrNull(BLE_COMPLETION_DRAIN_DELAY) { closure.await() }
+                        }
+                    } else if (reason == ProximityCloseReason.COMPLETED) {
                         try {
                             withTimeout(BLE_INACTIVITY_TIMEOUT) { raw.finish() }
                             // Native writes may still be queued on the radio. Removing the service

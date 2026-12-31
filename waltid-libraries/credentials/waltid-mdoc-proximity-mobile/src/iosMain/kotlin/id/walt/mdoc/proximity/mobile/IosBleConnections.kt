@@ -34,6 +34,11 @@ import kotlin.coroutines.coroutineContext
 internal fun iosTransportFailure(code: String, message: String, cause: Throwable? = null) =
     ProximityException(ProximityError.Transport(code, message), cause)
 
+// Reader callbacks can deliver an entire portrait in a burst before the decoder runs.
+// Keep a finite cap (at most 512 KiB of GATT payload), independent of the message size limit.
+internal fun incomingGattPackets(reader: Boolean): Channel<ByteArray> =
+    Channel(if (reader) 1024 else Channel.BUFFERED)
+
 internal fun ByteArray.toNSData(): NSData = if (isEmpty()) NSData() else usePinned { pinned ->
     NSData.create(bytes = pinned.addressOf(0), length = size.toULong())
 }

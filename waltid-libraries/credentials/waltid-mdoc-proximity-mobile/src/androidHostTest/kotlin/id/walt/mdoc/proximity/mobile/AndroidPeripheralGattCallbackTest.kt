@@ -90,13 +90,28 @@ class AndroidPeripheralGattCallbackTest {
         assertEquals(1, fixture.native.closes)
     }
 
-    private class Fixture(scope: CoroutineScope) {
+    @Test fun readerServerReturnsIdentAndReceivesWalletPacketsOnReaderCharacteristics() = runTest {
+        val ident = ByteArray(16) { it.toByte() }
+        val fixture = Fixture(backgroundScope, ident)
+        assertEquals(UUID.fromString(BleGattUuid.READER_STATE), fixture.role.state.uuid)
+        assertEquals(UUID.fromString(BleGattUuid.READER_SERVER_TO_CLIENT), fixture.role.outgoingDataCharacteristic.uuid)
+        val raw = fixture.connect()
+        val characteristic = BluetoothGattCharacteristic(UUID.fromString(BleGattUuid.READER_IDENT), 0, 0)
+        fixture.callback.onCharacteristicReadRequest(fixture.peer, 1, 0, characteristic)
+        assertContentEquals(ident, fixture.native.responses.single())
+        val input = BluetoothGattCharacteristic(UUID.fromString(BleGattUuid.READER_CLIENT_TO_SERVER), 0, 0)
+        fixture.callback.onCharacteristicWriteRequest(fixture.peer, 2, input, false, false, 0, byteArrayOf(0, 7))
+        assertContentEquals(byteArrayOf(0, 7), raw.incoming.receive())
+        raw.close(ProximityCloseReason.COMPLETED)
+    }
+
+    private class Fixture(scope: CoroutineScope, ident: ByteArray? = null) {
         private val context = RuntimeEnvironment.getApplication()
         private val manager = context.getSystemService(BluetoothManager::class.java)
         val peer = manager.adapter.getRemoteDevice("00:11:22:33:44:55")
         val other = manager.adapter.getRemoteDevice("00:11:22:33:44:66")
         val role = AndroidBlePeripheralRole(context, manager, manager.adapter,
-            BleServiceUuid.parse("00112233-4455-6677-8899-aabbccddeeff"), false, scope)
+            BleServiceUuid.parse("00112233-4455-6677-8899-aabbccddeeff"), false, scope, ident)
         val callback = role.javaClass.getDeclaredField("callback").let {
             it.isAccessible = true
             it.get(role) as BluetoothGattServerCallback

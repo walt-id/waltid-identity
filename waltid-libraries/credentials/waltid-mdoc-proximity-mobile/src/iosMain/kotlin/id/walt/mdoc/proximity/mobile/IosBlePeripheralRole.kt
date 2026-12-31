@@ -45,10 +45,12 @@ internal class IosBlePeripheralRole internal constructor(
     override val serviceUuid: BleServiceUuid,
     private val preferL2cap: Boolean,
     private val sessionScope: CoroutineScope,
+    private val readerIdent: ByteArray? = null,
     managerFactory: (CBPeripheralManagerDelegateProtocol) -> CBPeripheralManager = {
         CBPeripheralManager(delegate = it, queue = null, options = null)
     },
 ) : BlePreparedPlatformRole {
+    private val profile = if (readerIdent == null) BleGattService.MDOC else BleGattService.READER
     override val role: BlePlatformRole = BlePlatformRole.PERIPHERAL_SERVER
     override val l2capPsm: UInt? get() = publishedPsm.value?.toUInt()
     private val closed = atomic(false)
@@ -62,7 +64,7 @@ internal class IosBlePeripheralRole internal constructor(
     private val connection = CompletableDeferred<BleRawConnection>()
     private val events = Channel<IosPeripheralEvent>(Channel.UNLIMITED)
     private val readyToUpdate = Channel<Unit>(Channel.CONFLATED)
-    private val incomingGatt = Channel<ByteArray>(Channel.BUFFERED)
+    private val incomingGatt = incomingGattPackets(reader = profile == BleGattService.READER)
     private val manager: CBPeripheralManager
     private var service: CBMutableService? = null
     private var completion: DisposableHandle? = null
@@ -96,7 +98,7 @@ internal class IosBlePeripheralRole internal constructor(
         }
 
         override fun peripheralManager(peripheral: CBPeripheralManager, didReceiveWriteRequests: List<*>) {
-            didReceiveWriteRequests.filterIsInstance<CBATTRequest>().forEach(::handleWrite)
+            handleWrites(didReceiveWriteRequests.filterIsInstance<CBATTRequest>())
         }
 
         override fun peripheralManager(peripheral: CBPeripheralManager, didReceiveReadRequest: CBATTRequest) {
@@ -177,10 +179,14 @@ internal class IosBlePeripheralRole internal constructor(
             didOpenL2CAPChannel: CBL2CAPChannel?,
             error: NSError?,
         ) {
-            if (error != null || didOpenL2CAPChannel == null) return
+            if (didOpenL2CAPChannel == null) return
             val controlPeer = activeCentral.value
             val l2capPeer = didOpenL2CAPChannel.peer
-            if (controlPeer != null && (l2capPeer == null || controlPeer.identifier != l2capPeer.identifier)) {
+            // Reject late channels before giving them an onClose that can release the selected session.
+            if (error != null || closed.value || connection.isCompleted ||
+                didOpenL2CAPChannel.PSM.toUInt() != l2capPsm ||
+                (controlPeer != null && (l2capPeer == null || controlPeer.identifier != l2capPeer.identifier))
+            ) {
                 didOpenL2CAPChannel.inputStream?.close()
                 didOpenL2CAPChannel.outputStream?.close()
                 return
@@ -189,8 +195,9 @@ internal class IosBlePeripheralRole internal constructor(
                 closeFromConnection(ProximityCloseReason.PEER_DISCONNECTED)
             }
             if (activeConnection.compareAndSet(null, raw) && connection.complete(raw)) {
+                // CoreBluetooth closes existing streams when their PSM is unpublished.
+                // Stop discovery now and unpublish during connection teardown.
                 manager.stopAdvertising()
-                unpublishL2cap()
             } else {
                 activeConnection.compareAndSet(raw, null)
                 raw.close(ProximityCloseReason.LOST_RACE)
@@ -213,35 +220,43 @@ internal class IosBlePeripheralRole internal constructor(
             }
         }
         stateCharacteristic = CBMutableCharacteristic(
-            type = CBUUID.UUIDWithString(BleGattUuid.MDOC_STATE),
+            type = CBUUID.UUIDWithString(profile.state),
             properties = CBCharacteristicPropertyNotify + CBCharacteristicPropertyWriteWithoutResponse,
             value = null,
             permissions = CBAttributePermissionsWriteable,
         )
         clientToServerCharacteristic = CBMutableCharacteristic(
-            type = CBUUID.UUIDWithString(BleGattUuid.MDOC_CLIENT_TO_SERVER),
+            type = CBUUID.UUIDWithString(profile.clientToServer),
             properties = CBCharacteristicPropertyWriteWithoutResponse,
             value = null,
             permissions = CBAttributePermissionsWriteable,
         )
         serverToClientCharacteristic = CBMutableCharacteristic(
-            type = CBUUID.UUIDWithString(BleGattUuid.MDOC_SERVER_TO_CLIENT),
+            type = CBUUID.UUIDWithString(profile.serverToClient),
             properties = CBCharacteristicPropertyNotify,
             value = null,
             permissions = 0uL,
         )
         psmCharacteristic = l2capPsm?.let { psm ->
             CBMutableCharacteristic(
-                type = CBUUID.UUIDWithString(BleGattUuid.MDOC_L2CAP_PSM),
+                type = CBUUID.UUIDWithString(profile.l2capPsm),
                 properties = CBCharacteristicPropertyRead,
                 value = BlePsmCodec.encode(psm).toNSData(),
+                permissions = CBAttributePermissionsReadable,
+            )
+        }
+        val ident = readerIdent?.let {
+            CBMutableCharacteristic(
+                type = CBUUID.UUIDWithString(BleGattUuid.READER_IDENT),
+                properties = CBCharacteristicPropertyRead,
+                value = it.toNSData(),
                 permissions = CBAttributePermissionsReadable,
             )
         }
         service = CBMutableService(CBUUID.UUIDWithString(serviceUuid.platformString()), primary = true).also { service ->
             service.setCharacteristics(
                 listOf(stateCharacteristic, clientToServerCharacteristic, serverToClientCharacteristic) +
-                    listOfNotNull(psmCharacteristic)
+                    listOfNotNull(psmCharacteristic, ident)
             )
             manager.addService(service)
         }
@@ -262,22 +277,39 @@ internal class IosBlePeripheralRole internal constructor(
         }
     }
 
-    private fun handleWrite(request: CBATTRequest) {
-        val bytes = request.value?.toByteArray() ?: ByteArray(0)
-        val central = activeCentral.value
-        val sameCentral = central == null || central.identifier == request.central.identifier
-        var terminate = false
-        val accepted = sameCentral && request.offset.toInt() == 0 && when (request.characteristic) {
-            stateCharacteristic -> handleState(request.central, bytes).let { result ->
-                terminate = result == BlePeripheralStateCommandResult.TERMINATE
-                result.accepted
+    // CoreBluetooth delivers one ATT transaction per callback. Validate the whole batch before
+    // delivering any bytes, acknowledge it once, and let the receiver drain data preceding END.
+    private fun handleWrites(requests: List<CBATTRequest>) {
+        val first = requests.firstOrNull() ?: return
+        val central = first.central
+        val selected = activeCentral.value
+        val packets = mutableListOf<ByteArray>()
+        var start = false
+        var end = false
+        fun reject(request: CBATTRequest) = manager.respondToRequest(request, CBATTErrorRequestNotSupported)
+        if (closed.value || (selected != null && selected.identifier != central.identifier)) return reject(first)
+        for ((index, request) in requests.withIndex()) {
+            if (request.central.identifier != central.identifier || request.offset.toInt() != 0) return reject(request)
+            val bytes = request.value?.toByteArray() ?: return reject(request)
+            when (request.characteristic) {
+                stateCharacteristic -> when {
+                    index == 0 && bytes.contentEquals(byteArrayOf(BLE_STATE_START)) -> start = true
+                    index == requests.lastIndex && bytes.contentEquals(byteArrayOf(BLE_STATE_END)) -> end = true
+                    else -> return reject(request)
+                }
+                clientToServerCharacteristic -> {
+                    if (!start && activeConnection.value?.bearer != BleRawBearer.GATT) return reject(request)
+                    packets.add(bytes)
+                }
+                else -> return reject(request)
             }
-            clientToServerCharacteristic -> activeConnection.value?.bearer == BleRawBearer.GATT &&
-                incomingGatt.offerBlePacket(bytes) { close(ProximityCloseReason.CANCELLED) }
-            else -> false
         }
-        manager.respondToRequest(request, if (accepted) CBATTErrorSuccess else CBATTErrorRequestNotSupported)
-        if (accepted && terminate) close(ProximityCloseReason.PEER_DISCONNECTED)
+        if (start && !handleState(central, byteArrayOf(BLE_STATE_START)).accepted) return reject(first)
+        for (packet in packets) {
+            if (!incomingGatt.offerBlePacket(packet) { close(ProximityCloseReason.CANCELLED) }) return reject(first)
+        }
+        manager.respondToRequest(first, CBATTErrorSuccess)
+        if (end) close(ProximityCloseReason.PEER_DISCONNECTED)
     }
 
     private fun handleState(central: CBCentral, bytes: ByteArray): BlePeripheralStateCommandResult =
@@ -401,7 +433,8 @@ internal class IosBlePeripheralRole internal constructor(
             serviceUuid: BleServiceUuid,
             preferL2cap: Boolean,
             sessionScope: CoroutineScope,
-        ): IosBlePeripheralRole = IosBlePeripheralRole(serviceUuid, preferL2cap, sessionScope).also { role ->
+            readerIdent: ByteArray? = null,
+        ): IosBlePeripheralRole = IosBlePeripheralRole(serviceUuid, preferL2cap, sessionScope, readerIdent).also { role ->
             try {
                 role.start()
             } catch (failure: Throwable) {

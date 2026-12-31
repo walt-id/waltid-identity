@@ -27,6 +27,7 @@ kotlin {
             implementation(identityLibs.kotlincrypto.hash.sha2)
         }
         commonTest { kotlin.srcDir("src/commonTestFixtures/kotlin") }
+        jvmTest.dependencies { implementation(identityLibs.slf4j.simple) }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(identityLibs.kotlinx.coroutines.test)
@@ -37,6 +38,6 @@ kotlin {
 mavenPublishing {
     pom {
         name.set("walt.id ISO mdoc Proximity")
-        description.set("Radio-independent ISO mdoc proximity holder protocol engine")
+        description.set("Radio-independent ISO mdoc proximity holder and reader protocol engines")
     }
 }

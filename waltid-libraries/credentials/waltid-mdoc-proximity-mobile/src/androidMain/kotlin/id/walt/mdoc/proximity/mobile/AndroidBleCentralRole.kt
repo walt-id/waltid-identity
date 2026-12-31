@@ -41,7 +41,7 @@ internal class AndroidBleCentralRole(
     private val context: Context,
     private val adapter: BluetoothAdapter,
     override val serviceUuid: BleServiceUuid,
-    private val expectedIdent: ByteArray,
+    private val expectedIdent: ByteArray?,
     private val preferL2cap: Boolean,
     private val sessionScope: CoroutineScope,
 ) : BlePreparedPlatformRole {
@@ -51,6 +51,7 @@ internal class AndroidBleCentralRole(
     private val started = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     @Volatile private var scanCallback: ScanCallback? = null
+    private val profile = if (expectedIdent == null) BleGattService.MDOC else BleGattService.READER
     @Volatile private var gattSession: AndroidCentralGattSession? = null
     @Volatile private var connection: BleRawConnection? = null
     private val completion: DisposableHandle? = sessionScope.coroutineContext[Job]?.invokeOnCompletion {
@@ -61,7 +62,7 @@ internal class AndroidBleCentralRole(
         check(started.compareAndSet(false, true)) { "A prepared BLE central-client role can be awaited only once" }
         return try {
             val device = scanForReader()
-            val session = AndroidCentralGattSession(context, device).also { gattSession = it }
+            val session = AndroidCentralGattSession(context, device, profile).also { gattSession = it }
             if (closed.get()) {
                 session.close()
                 throw CancellationException("BLE role is closed")
@@ -121,10 +122,10 @@ internal class AndroidBleCentralRole(
     private suspend fun establishBearer(session: AndroidCentralGattSession): BleRawConnection {
         val service = session.discover(UUID.fromString(serviceUuid.platformString()))
         val characteristics = BleReaderCharacteristics(
-            state = service.required(BleGattUuid.READER_STATE),
-            clientToServer = service.required(BleGattUuid.READER_CLIENT_TO_SERVER),
-            serverToClient = service.required(BleGattUuid.READER_SERVER_TO_CLIENT),
-            ident = service.required(BleGattUuid.READER_IDENT),
+            state = service.required(profile.state),
+            clientToServer = service.required(profile.clientToServer),
+            serverToClient = service.required(profile.serverToClient),
+            ident = if (expectedIdent != null) service.required(BleGattUuid.READER_IDENT) else null,
             psm = service.getCharacteristic(UUID.fromString(BleGattUuid.READER_L2CAP_PSM)),
         )
         return establishBleCentralBearer(
@@ -183,6 +184,7 @@ private fun BluetoothGattService.required(uuid: String): BluetoothGattCharacteri
 internal class AndroidCentralGattSession(
     private val context: Context,
     val device: BluetoothDevice,
+    private val profile: BleGattService = BleGattService.READER,
 ) {
     val operations = Channel<AndroidGattOperation>(Channel.UNLIMITED)
     val incoming = Channel<ByteArray>(Channel.BUFFERED)
@@ -265,8 +267,8 @@ internal class AndroidCentralGattSession(
 
     private fun handleNotification(uuid: UUID, value: ByteArray) {
         when (uuid) {
-            UUID.fromString(BleGattUuid.READER_SERVER_TO_CLIENT) -> incoming.offerBlePacket(value, ::close)
-            UUID.fromString(BleGattUuid.READER_STATE) -> when {
+            UUID.fromString(profile.serverToClient) -> incoming.offerBlePacket(value, ::close)
+            UUID.fromString(profile.state) -> when {
                 value.contentEquals(byteArrayOf(BLE_STATE_END)) -> incoming.close()
                 else -> incoming.close(
                     ProximityException(

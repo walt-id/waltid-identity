@@ -5,6 +5,25 @@
 
 package id.walt.mdoc.proximity
 
+import id.walt.certificate.x509.X509CertificateUtil
+import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension
+import id.walt.certificate.x509.extension.ExtendedKeyUsageExtension.Companion.extensionExtendedKeyUsage
+import id.walt.certificate.x509.extension.CrlDistributionPointsExtension.Companion.extensionCrlDistributionPoints
+import id.walt.certificate.x509.profile.EtsiPidProviderX509CertificateProfile.profileEtsiPidProviderCertificate
+import id.walt.certificate.x509.profile.IsoIaCaRootX509CertificateProfile.profileIaCaRootCertificate
+import id.walt.certificate.x509.profile.IsoDocumentSignerX509CertificateProfile.profileDocumentSignerCertificate
+import id.walt.cose.Cose
+import id.walt.cose.CoseCertificate
+import id.walt.cose.toCoseSigner
+import id.walt.crypto2.algorithms.DigestAlgorithm
+import id.walt.crypto2.algorithms.EcdsaSignatureEncoding
+import id.walt.crypto2.algorithms.SignatureAlgorithm
+import id.walt.mdoc.issuance.MdocIssuer
+import id.walt.mdoc.readertrust.ReaderTrustDecision
+import id.walt.mdoc.readertrust.ReaderTrustEvaluator
+import id.walt.mdoc.readertrust.ReaderTrustState
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.io.bytestring.ByteString
 import id.walt.cose.CoseKey
 import id.walt.cose.coseCompliantCbor
@@ -39,6 +58,7 @@ import id.walt.mdoc.objects.mso.KeyAuthorization
 import id.walt.mdoc.objects.session.SessionData
 import id.walt.mdoc.objects.session.SessionEstablishment
 import id.walt.mdoc.objects.session.SessionStatusCode
+import id.walt.mdoc.verification.MdocCertificateProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -164,6 +184,441 @@ class HolderProtocolEngineTest {
 
     @Test
     fun `empty second request preserves the first response and ends without further consent`() = repeatedExchanges(noDataOnSecondRequest = true)
+
+    @Test
+    fun signedReaderAndDeviceSignature() = readerExchange(mac = false, expected = ReaderVerdict.VERIFIED)
+
+    @Test
+    fun unsignedReaderAndDeviceMac() = readerExchange(mac = true, expected = ReaderVerdict.VERIFIED)
+
+    @Test
+    fun verifiedDocumentSurvivesDisconnectAfterResponse() =
+        readerExchange(mac = true, expected = ReaderVerdict.VERIFIED, disconnectAfterResponse = true)
+
+    @Test
+    fun unrelatedRootCannotTrustPresentation() = readerExchange(mac = false, wrongRoot = true, expected = ReaderVerdict.UNTRUSTED)
+
+    @Test
+    fun expiredEmbeddedRootFailsIssuerAuthentication() =
+        readerExchange(mac = false, fault = Fault.EXPIRED_ROOT, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun expiredOmittedRootFailsIssuerAuthentication() =
+        readerExchange(mac = true, fault = Fault.EXPIRED_ROOT, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun trustedMdlWithNoncriticalSignerEkuReleasesNoClaims() =
+        readerExchange(mac = false, fault = Fault.SIGNER_EKU, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun missingMandatoryFieldPreventsAcceptance() = readerExchange(mac = true, requireFamilyName = true, expected = ReaderVerdict.INCOMPLETE)
+
+    @Test
+    fun deviceMacForAnotherTranscriptCannotDiscloseClaims() = readerExchange(mac = true, fault = Fault.TRANSCRIPT, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun otherwiseValidMacWithUnprotectedCriticalHeadersFails() =
+        readerExchange(mac = true, fault = Fault.MAC_HEADERS, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun alteredIssuerSignatureWithTrustedChainFails() =
+        readerExchange(mac = false, fault = Fault.SIGNATURE, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun alteredClaimWithValidDeviceProofFails() =
+        readerExchange(mac = false, fault = Fault.CLAIM, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun notYetValidMsoCannotReleaseClaims() =
+        readerExchange(mac = true, fault = Fault.VALIDITY, expected = ReaderVerdict.INVALID)
+
+    @Test
+    fun omittedIacaAndSignerMustAgreeOnCountry() = readerExchange(true, ReaderVerdict.INVALID, fault = Fault.CA_COUNTRY)
+
+    @Test
+    fun signerMustInheritIacaState() = readerExchange(false, ReaderVerdict.INVALID, fault = Fault.CA_STATE)
+
+    @Test
+    fun disclosedCountryMustMatchSigner() = readerExchange(true, ReaderVerdict.INVALID, fault = Fault.SIGNED_COUNTRY)
+
+    @Test
+    fun disclosedJurisdictionMustMatchSignerStateWhenPresent() = readerExchange(true, ReaderVerdict.INVALID, fault = Fault.SIGNED_STATE)
+
+    @Test
+    fun textCannotAnswerAnAgeRequest() = readerExchange(false, ReaderVerdict.INVALID, fault = Fault.AGE_TYPE)
+
+    @Test
+    fun evenAuthorizedDeviceDataCannotAnswerAnIssuerAgeRequest() =
+        readerExchange(true, ReaderVerdict.INVALID, fault = Fault.DEVICE_AGE)
+
+    @Test
+    fun inconsistentAgeAttestationsCannotAnswerARequest() = readerExchange(false, ReaderVerdict.INVALID, fault = Fault.AGE_CONFLICT)
+
+    @Test
+    fun invalidSecondDocumentSuppressesEarlierVerifiedClaims() =
+        readerExchange(true, ReaderVerdict.INVALID, requireSecondDocument = true, fault = Fault.SECOND_DOCUMENT)
+
+    private fun ReaderResult.outcomes() = policies.associate { it.policy to it.outcome }
+
+    @Test
+    fun everyLocalPolicyIsReported() = readerExchange(true, ReaderVerdict.VERIFIED) { result ->
+        assertEquals(mapOf(
+            ReaderPolicies.CERTIFICATE_PROFILE to ReaderPolicyOutcome.PASSED,
+            ReaderPolicies.DOCUMENT_VALIDITY to ReaderPolicyOutcome.PASSED,
+            ReaderPolicies.ISSUER_JURISDICTION to ReaderPolicyOutcome.PASSED,
+        ), result.outcomes())
+        assertFalse(result.revocationChecked)
+    }
+
+    @Test
+    fun failedCertificateProfileNamesTheRuleAndKeepsOtherResults() =
+        readerExchange(false, ReaderVerdict.INVALID, fault = Fault.SIGNER_EKU) { result ->
+            val profile = result.policies.single { it.policy == ReaderPolicies.CERTIFICATE_PROFILE }
+            assertEquals(ReaderPolicyOutcome.FAILED, profile.outcome)
+            assertTrue(profile.detail.orEmpty().startsWith("iso-document-signer"), profile.detail)
+            assertEquals(ReaderPolicyOutcome.PASSED, result.outcomes()[ReaderPolicies.DOCUMENT_VALIDITY])
+        }
+
+    @Test
+    fun pidWithAnEtsiSignerIsVerifiedWithDefaultPolicies() =
+        readerExchange(false, ReaderVerdict.VERIFIED, pidSigner = MdocCertificateProfile.ETSI_PID) { result ->
+            assertTrue(result.policies.all { it.outcome == ReaderPolicyOutcome.PASSED }, result.policies.toString())
+        }
+
+    @Test
+    fun pidWithAnMdlSignerFailsTheEtsiProfile() = readerExchange(false, ReaderVerdict.INVALID,
+        pidSigner = MdocCertificateProfile.ISO_18013_5, failedCheck = "certificate_profile") { result ->
+        val profile = result.policies.single { it.policy == ReaderPolicies.CERTIFICATE_PROFILE }
+        assertTrue(profile.detail.orEmpty().contains("etsi-pid-provider"), profile.detail)
+    }
+
+    @Test
+    fun certificateProfileCanBeTurnedOff() = readerExchange(false, ReaderVerdict.VERIFIED, fault = Fault.SIGNER_EKU,
+        policies = ReaderPolicies(certificateProfile = false)) { result ->
+        assertEquals(ReaderPolicyOutcome.SKIPPED, result.outcomes()[ReaderPolicies.CERTIFICATE_PROFILE])
+    }
+
+    @Test
+    fun documentValidityCanBeTurnedOff() = readerExchange(true, ReaderVerdict.VERIFIED, fault = Fault.VALIDITY,
+        policies = ReaderPolicies(documentValidity = false)) { result ->
+        assertEquals(ReaderPolicyOutcome.SKIPPED, result.outcomes()[ReaderPolicies.DOCUMENT_VALIDITY])
+    }
+
+    @Test
+    fun issuerJurisdictionCanBeTurnedOff() = readerExchange(true, ReaderVerdict.VERIFIED, fault = Fault.SIGNED_COUNTRY,
+        policies = ReaderPolicies(issuerJurisdiction = false)) { result ->
+        assertEquals(ReaderPolicyOutcome.SKIPPED, result.outcomes()[ReaderPolicies.ISSUER_JURISDICTION])
+    }
+
+    private val noPolicies = ReaderPolicies(certificateProfile = false, documentValidity = false, issuerJurisdiction = false)
+
+    @Test
+    fun issuerSignatureCannotBeTurnedOff() =
+        readerExchange(false, ReaderVerdict.INVALID, fault = Fault.SIGNATURE, policies = noPolicies)
+
+    @Test
+    fun dataIntegrityCannotBeTurnedOff() =
+        readerExchange(false, ReaderVerdict.INVALID, fault = Fault.CLAIM, policies = noPolicies)
+
+    @Test
+    fun deviceAuthenticationCannotBeTurnedOff() =
+        readerExchange(true, ReaderVerdict.INVALID, fault = Fault.TRANSCRIPT, policies = noPolicies)
+
+    @Test
+    fun inactiveRootCannotBeTurnedOff() =
+        readerExchange(true, ReaderVerdict.INVALID, fault = Fault.EXPIRED_ROOT, policies = noPolicies)
+
+    private class StatusPolicy(private val answer: () -> ReaderPolicyOutcome) : ReaderDocumentPolicy {
+        var calls = 0
+        override val id = ReaderPolicies.CREDENTIAL_STATUS
+        override suspend fun verify(
+            document: id.walt.mdoc.objects.document.Document, issuerRoot: id.walt.certificate.x509.X509Certificate,
+        ): ReaderDocumentPolicy.Decision {
+            calls++
+            return ReaderDocumentPolicy.Decision(answer())
+        }
+    }
+
+    @Test
+    fun passedStatusIsReportedAsChecked() = readerExchange(true, ReaderVerdict.VERIFIED,
+        policies = ReaderPolicies(additional = listOf(StatusPolicy { ReaderPolicyOutcome.PASSED }))) { assertTrue(it.revocationChecked) }
+
+    @Test
+    fun revokedStatusSuppressesClaims() = readerExchange(true, ReaderVerdict.INVALID, failedCheck = ReaderPolicies.CREDENTIAL_STATUS,
+        policies = ReaderPolicies(additional = listOf(StatusPolicy { ReaderPolicyOutcome.FAILED }))) { assertTrue(it.revocationChecked) }
+
+    @Test
+    fun unavailableStatusIsNeverVerified() = readerExchange(true, ReaderVerdict.INDETERMINATE,
+        policies = ReaderPolicies(additional = listOf(StatusPolicy { ReaderPolicyOutcome.UNAVAILABLE }))) { assertFalse(it.revocationChecked) }
+
+    @Test
+    fun crashingPolicyIsNeverVerified() = readerExchange(true, ReaderVerdict.INDETERMINATE,
+        policies = ReaderPolicies(additional = listOf(StatusPolicy { error("network") }))) { assertFalse(it.revocationChecked) }
+
+    @Test
+    fun documentWithoutStatusIsVerifiedButNotReportedAsChecked() = readerExchange(true, ReaderVerdict.VERIFIED,
+        policies = ReaderPolicies(additional = listOf(StatusPolicy { ReaderPolicyOutcome.NOT_APPLICABLE }))) { assertFalse(it.revocationChecked) }
+
+    @Test
+    fun untrustedIssuerNeverTriggersAStatusRequest(): kotlinx.coroutines.test.TestResult {
+        val status = StatusPolicy { ReaderPolicyOutcome.PASSED }
+        return readerExchange(true, ReaderVerdict.UNTRUSTED, wrongRoot = true, policies = ReaderPolicies(additional = listOf(status))) {
+            assertEquals(0, status.calls)
+            assertEquals(ReaderPolicyOutcome.SKIPPED, it.outcomes()[ReaderPolicies.CREDENTIAL_STATUS])
+        }
+    }
+
+    @Test
+    fun rejectedDocumentNeverTriggersAStatusRequest(): kotlinx.coroutines.test.TestResult {
+        val status = StatusPolicy { ReaderPolicyOutcome.PASSED }
+        return readerExchange(false, ReaderVerdict.INVALID, fault = Fault.SIGNER_EKU, policies = ReaderPolicies(additional = listOf(status))) {
+            assertEquals(0, status.calls)
+        }
+    }
+
+    private val PID = "eu.europa.ec.eudi.pid.1"
+
+    private enum class Fault(val check: String) {
+        SIGNER_EKU("certificate_profile"),
+        CA_COUNTRY("issuer_jurisdiction"), CA_STATE("issuer_jurisdiction"),
+        SIGNED_COUNTRY("issuer_jurisdiction"), SIGNED_STATE("issuer_jurisdiction"),
+        DEVICE_AGE("age_attestation"), AGE_TYPE("age_attestation"), AGE_CONFLICT("age_attestation"), SECOND_DOCUMENT("issuer_authentication"),
+        TRANSCRIPT("device_authentication"), MAC_HEADERS("device_authentication"), SIGNATURE("issuer_authentication"),
+        CLAIM("issuer_digests"), VALIDITY("mso_validity"), EXPIRED_ROOT("issuer_authentication")
+    }
+
+    @Test
+    fun holderDenialReturnsNoClaims() = readerExchange(mac = false, decline = true, expected = ReaderVerdict.DECLINED)
+
+    @Test
+    fun secondRequiredDocumentCannotBeSilentlyOmitted() =
+        readerExchange(mac = true, requireSecondDocument = true, expected = ReaderVerdict.INCOMPLETE)
+
+    private fun readerExchange(
+        mac: Boolean,
+        expected: ReaderVerdict,
+        wrongRoot: Boolean = false,
+        requireFamilyName: Boolean = false,
+        fault: Fault? = null,
+        decline: Boolean = false,
+        requireSecondDocument: Boolean = false,
+        disconnectAfterResponse: Boolean = false,
+        pidSigner: MdocCertificateProfile? = null,
+        policies: ReaderPolicies = ReaderPolicies(),
+        failedCheck: String? = fault?.check,
+        inspect: (ReaderResult) -> Unit = { assertFalse(it.revocationChecked) },
+    ) = realDispatcherTest {
+        val namespace = if (pidSigner == null) MDL_NAMESPACE else PID
+        val signing = setOf(KeyUsage.SIGN, KeyUsage.VERIFY)
+        val algorithm = SignatureAlgorithm.Ecdsa(DigestAlgorithm.SHA_256, EcdsaSignatureEncoding.DER)
+        val rootKey = runtime.generateMdocTestKey("root", signing)
+        suspend fun rootCertificate(key: Key) = X509CertificateUtil.createSelfSignedCertificate(key, algorithm) {
+            val country = if (fault == Fault.CA_COUNTRY) "DE" else "AT"
+            val state = if (fault == Fault.CA_STATE) ",ST=AT-7" else ""
+            profileIaCaRootCertificate(issuerDn = "CN=Test IACA${if (pidSigner == null) "" else ",O=Test,OrganizationIdentifier=VATAT-U99999999"},C=$country$state", issuerEmailAddress = null, issuerUri = "https://issuer.example")
+            if (fault == Fault.EXPIRED_ROOT) {
+                val now = kotlin.time.Clock.System.now()
+                validity = validity.copy(notBefore = now - 7200.seconds, notAfter = now - 3600.seconds)
+            }
+        }
+        val root = rootCertificate(rootKey)
+        val issuer = runtime.generateMdocTestKey("issuer", signing)
+        val signer = X509CertificateUtil.createCertificate(rootKey, root, algorithm) {
+            if (pidSigner == MdocCertificateProfile.ETSI_PID) {
+                profileEtsiPidProviderCertificate(
+                    subjectKey = issuer, subjectDn = "CN=PID provider,O=Test,OrganizationIdentifier=VATAT-U12345678,C=AT",
+                    certificatePolicyOids = listOf("0.4.0.194112.1.1"), caIssuerUri = "https://issuer.example/ca",
+                )
+                extensionCrlDistributionPoints { addUriDistributionPoint("http://issuer.example/crl") }
+            } else profileDocumentSignerCertificate(
+                crlDistributionPointUri = "https://issuer.example/crl", issuerUri = "https://issuer.example",
+                subjectKey = issuer, subjectDnCountryCode = "AT", subjectDnOrganizationName = "Test",
+                subjectDnCommonName = "Document signer",
+                subjectDnStateOrProvinceName = if (fault == Fault.SIGNED_STATE) "AT-7" else null,
+            )
+            if (fault == Fault.SIGNER_EKU) {
+                extensionExtendedKeyUsage {
+                    critical = false
+                    addKeyUsage(ExtendedKeyUsageExtension.KeyUsage.mdlDS)
+                }
+            }
+        }
+        val holderKey = runtime.generateMdocTestKey("holder", if (mac) setOf(KeyUsage.KEY_AGREEMENT) else signing)
+        val issued = MdocIssuer.issueUniversal(
+            validFrom = if (fault == Fault.VALIDITY) kotlin.time.Clock.System.now() + 3600.seconds else null,
+            issuerKey = issuer, signatureAlgorithm = Cose.Algorithm.ES256,
+            issuerCertificate = buildList {
+                add(CoseCertificate(signer.encodedDer.toByteArray()))
+                if (!mac) add(CoseCertificate(root.encodedDer.toByteArray()))
+            },
+            holderKey = (holderKey.capabilities.publicKeyExporter!!.exportPublicKey() as EncodedKey.Jwk).toCoseKey(),
+            docType = if (pidSigner != null) PID else if (fault == Fault.CA_COUNTRY) "org.example.mdoc" else MDL_TYPE,
+            keyAuthorizations = if (fault == Fault.DEVICE_AGE) KeyAuthorization(
+                dataElements = mapOf(namespace to listOf("age_over_18")),
+            ) else null,
+            data = MdocIssuer.MdocUniversalIssuanceData(mapOf(namespace to JsonObject(buildMap {
+                put("given_name", JsonPrimitive("Jane"))
+                put("issuing_country", JsonPrimitive(if (fault == Fault.SIGNED_COUNTRY) "DE" else "AT"))
+                put("issuing_jurisdiction", JsonPrimitive("AT-9"))
+                put(if (mac) "age_over_16" else "age_over_21",
+                    if (fault == Fault.AGE_TYPE) JsonPrimitive("true") else JsonPrimitive(!mac))
+                if (fault == Fault.AGE_CONFLICT) put("age_over_15", JsonPrimitive(false))
+            }))),
+        )
+        val source = id.walt.mdoc.parser.MdocParser.parseToEdition2Document(
+            coseCompliantCbor.encodeToByteArray(issued).toHexString()
+        )
+        val readerIdentity = if (mac) null else {
+            val signingKey = runtime.generateMdocTestKey("reader-auth", signing)
+            val certificate = X509CertificateUtil.createSelfSignedCertificate(signingKey, algorithm) { subjectDn = "CN=Reader" }
+            ReaderIdentity(listOf(certificate.encodedDer.toByteArray())) { signingKey.toCoseSigner(-7).sign(it) }
+        }
+        val anchor = if (wrongRoot) {
+            rootCertificate(runtime.generateMdocTestKey("wrong", signing))
+        } else root
+        val reader = MdocReaderProtocolEngine(
+            listOf(ReaderDocumentRequest(source.docType, if (pidSigner != null) listOf(ReaderElementRequest(namespace, "given_name")) else listOf(
+                ReaderElementRequest(namespace, "given_name", intentToRetain = true),
+                ReaderElementRequest(namespace, "age_over_18"),
+                ReaderElementRequest(namespace, "family_name", required = requireFamilyName),
+            ))) + if (requireSecondDocument) {
+                listOf(ReaderDocumentRequest("org.example.other", listOf(ReaderElementRequest(namespace, "id"))))
+            } else emptyList(), buildList {
+                // The omitted IACA must be selected by its key even across a same-subject rollover.
+                if (mac && !wrongRoot) add(rootCertificate(runtime.generateMdocTestKey("previous", signing)).encodedDer.toByteArray())
+                add(anchor.encodedDer.toByteArray())
+            }, readerIdentity, policies,
+        )
+        val deviceKey = agreementKey("device")
+        val loop = FakeProximityLoopback.create(capacity = 0)
+        val transport = GatedFakeTransportProvider(DeviceRetrievalMethod.Nfc(1024u, 1024u), loop.holder)
+        val profile = MdocProximityProfile.ISO_18013_5_ED2_DIS_2026
+        val holder = MdocHolderProtocolEngine(
+            eDeviceKey = deviceKey,
+            engagementSources = listOf(QrMdocEngagementSource(listOf(transport))),
+            requestProcessor = object : MdocHolderRequestProcessor {
+                override suspend fun preview(context: MdocHolderRequestContext): MdocRequestPreview {
+                    val request = context.request.value
+                    val auth = ReaderAuthenticationVerifier(
+                        ReaderTrustEvaluator { ReaderTrustDecision(ReaderTrustState.VALID_BUT_UNTRUSTED) },
+                        setOf(Cose.Algorithm.ES256),
+                    ).verify(request, context.transcript.value).documents.first()
+                    if (mac) assertIs<ReaderAuthenticationResult.Absent>(auth) else assertIs<ReaderAuthenticationResult.Valid>(auth)
+                    assertEquals(if (requireSecondDocument) 2 else 1, request.docRequests.size)
+                    if (pidSigner == null) assertEquals(listOf(true, false, false), request.docRequests.first().itemsRequest.value.namespaces
+                        .getValue(namespace).entries.map { it.value })
+                    return preview(request)
+                }
+
+                override suspend fun resolve(context: MdocHolderRequestContext, preview: MdocRequestPreview): MdocResponseResolution {
+                    val presentation = MdocDocumentPresentation(
+                        source = source, holderKey = holderKey,
+                        selectedIssuerElements = buildSet {
+                            add(ElementReference(namespace, "given_name"))
+                            add(ElementReference(namespace, if (mac) "age_over_16" else "age_over_21"))
+                            if (fault == Fault.AGE_CONFLICT) add(ElementReference(namespace, "age_over_15"))
+                            add(ElementReference(namespace, "issuing_country"))
+                            add(ElementReference(namespace, "issuing_jurisdiction"))
+                        },
+                        deviceNameSpaces = if (fault == Fault.DEVICE_AGE) DeviceNameSpaces(mapOf(
+                            namespace to DeviceSignedItemList(listOf(DeviceSignedItem("age_over_18", true))),
+                        )) else DeviceNameSpaces(emptyMap()),
+                        authentication = if (mac) MdocAuthenticationMethod.Mac(context.readerEphemeralKey.value)
+                            else MdocAuthenticationMethod.Signature(),
+                    )
+                    val transcript = if (fault == Fault.TRANSCRIPT) {
+                        SessionTranscript.forQr(byteArrayOf(1), context.readerEphemeralKey.encodedCopy())
+                    } else context.transcript.value
+                    val response = MdocResponseBuilder().buildResponse(listOf(presentation), transcript)
+                    val outgoing = if (fault == Fault.MAC_HEADERS) {
+                        val document = response.documents!!.single()
+                        val signed = document.deviceSigned!!
+                        val proof = (signed.deviceAuth as DeviceAuth.Mac).mac
+                        val headers = proof.unprotected.copy(criticalHeaders = listOf(Cose.HeaderLabel.ALG))
+                        val modified = signed.copy(deviceAuth = DeviceAuth.Mac(proof.copy(unprotected = headers)))
+                        response.copy(documents = listOf(document.copy(deviceSigned = modified)))
+                    } else if (fault == Fault.SECOND_DOCUMENT) {
+                        val document = response.documents!!.single()
+                        response.copy(documents = listOf(document, document.copy(docType = "org.example.other")))
+                    } else response
+                    val wire = coseCompliantCbor.encodeToByteArray(outgoing)
+                    // Change one byte after both proofs exist, preserving the CBOR structure.
+                    val target = when (fault) {
+                        Fault.SIGNATURE -> issued.issuerAuth.signature
+                        Fault.CLAIM -> "Jane".encodeToByteArray()
+                        else -> null
+                    }
+                    if (target != null) {
+                        val offset = (0..wire.size - target.size).single { start ->
+                            target.indices.all { wire[start + it] == target[it] }
+                        }
+                        wire[offset] = (wire[offset].toInt() xor 1).toByte()
+                    }
+                    return MdocResponseResolution.Send(
+                        ByteString(wire),
+                        continuation = if (mac) MdocSessionContinuation.CONTINUE else MdocSessionContinuation.TERMINATE,
+                        submissionBindingDigest = preview.submissionBindingDigest,
+                    )
+                }
+            },
+            consentHandler = MdocConsentHandler {
+                if (decline) MdocConsentDecision.Deny(it.bindingToken) else MdocConsentDecision.Approve(it.bindingToken)
+            },
+            engagementContext = EngagementContext(profile, 1_048_576, MdocEngagementMode.Qr),
+            capabilities = MdocSessionCapabilities.forSession(profile, deviceKey, emptySet()),
+        )
+        val progress = mutableListOf<ReaderProgress>()
+        val exchange = async {
+            val ready = holder.state.filterIsInstance<MdocHolderSessionState.EngagementReady>().first()
+            val bytes = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).decode(ready.qrPayload!!.removePrefix("mdoc:"))
+            transport.connect()
+            val connection = if (disconnectAfterResponse) object : ProximityConnection by loop.reader {
+                override suspend fun receive(): ByteString? = loop.reader.receive()?.also {
+                    loop.holder.close(ProximityCloseReason.PEER_DISCONNECTED)
+                }
+            } else loop.reader
+            reader.run(bytes, MdocSessionHandover.Qr, connection) { progress.add(it) }
+        }
+        val holderResult = holder.run()
+        when {
+            disconnectAfterResponse -> assertEquals("peer_disconnected", assertIs<MdocHolderSessionResult.Failed>(holderResult).error.code)
+            decline -> assertIs<MdocHolderSessionResult.Declined>(holderResult)
+            else -> assertIs<MdocHolderSessionResult.Completed>(holderResult)
+        }
+        val result = exchange.await()
+        val status = policies.additional.filterIsInstance<StatusPolicy>().singleOrNull()
+        if (status != null) {
+            assertEquals(status.calls, progress.count { it == ReaderProgress.CHECKING_STATUS })
+            if (status.calls > 0) {
+                assertTrue(progress.indexOf(ReaderProgress.VERIFYING) in 0 until progress.indexOf(ReaderProgress.CHECKING_STATUS))
+            }
+        }
+        assertEquals(expected, result.verdict, result.failedCheck)
+        inspect(result)
+        if (expected == ReaderVerdict.INVALID) {
+            assertEquals(requireNotNull(failedCheck), result.failedCheck)
+            assertTrue(result.documents.isEmpty())
+            return@realDispatcherTest
+        }
+        if (decline) {
+            assertTrue(result.documents.flatMap { it.elements }.all { it.valueCbor == null })
+            return@realDispatcherTest
+        }
+        if (requireSecondDocument) {
+            assertEquals("missing", result.documents[1].elements.single().source)
+            assertFalse(result.documents[1].trusted)
+        }
+        val document = result.documents.first()
+        assertEquals(if (mac) "DeviceMac" else "DeviceSignature", document.authentication)
+        assertContentEquals(byteArrayOf(0x64, 74, 97, 110, 101), document.elements.first().valueCbor)
+        if (pidSigner != null) return@realDispatcherTest
+        val age = document.elements[1]
+        assertEquals("age_over_18", age.name)
+        assertEquals(if (mac) "age_over_16" else "age_over_21", age.signedName)
+        assertEquals(!mac, age.ageOver)
+        assertEquals("issuer", age.source)
+        assertEquals("missing", document.elements.last().source)
+    }
 
     private fun repeatedExchanges(noDataOnSecondRequest: Boolean) = realDispatcherTest {
         val deviceKey = agreementKey("engine-device")

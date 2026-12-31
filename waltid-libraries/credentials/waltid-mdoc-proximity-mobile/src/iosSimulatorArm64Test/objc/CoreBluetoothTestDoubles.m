@@ -75,7 +75,9 @@ CBMutableCharacteristic *WIDTestCharacteristic(CBUUID *uuid, BOOL notifying) {
 @property(nonatomic, strong) CBMutableService *fakeService;
 @property(nonatomic, strong) NSMutableArray<NSData *> *notifications;
 @property(nonatomic) BOOL writable;
+@property(nonatomic) NSUInteger responseCount;
 @property(nonatomic) NSUInteger removeServicesCount;
+@property(nonatomic) NSUInteger unpublishCount;
 @end
 @implementation WIDFakePeripheralManager
 - (id<CBPeripheralManagerDelegate>)delegate { return self.fakeDelegate; }
@@ -87,8 +89,12 @@ CBMutableCharacteristic *WIDTestCharacteristic(CBUUID *uuid, BOOL notifying) {
 }
 - (void)startAdvertising:(NSDictionary *)data { [self.fakeDelegate peripheralManagerDidStartAdvertising:(CBPeripheralManager *)self error:nil]; }
 - (void)stopAdvertising {}
+- (void)publishL2CAPChannelWithEncryption:(BOOL)encrypted {
+    [self.fakeDelegate peripheralManager:(CBPeripheralManager *)self didPublishL2CAPChannel:0x85 error:nil];
+}
+- (void)unpublishL2CAPChannel:(CBL2CAPPSM)PSM { self.unpublishCount++; }
 - (void)removeAllServices { self.removeServicesCount++; }
-- (void)respondToRequest:(CBATTRequest *)request withResult:(CBATTError)result {}
+- (void)respondToRequest:(CBATTRequest *)request withResult:(CBATTError)result { self.responseCount++; }
 - (BOOL)updateValue:(NSData *)value forCharacteristic:(CBMutableCharacteristic *)characteristic onSubscribedCentrals:(NSArray<CBCentral *> *)centrals {
     if (!self.writable) return NO;
     [self.notifications addObject:[value copy]];
@@ -103,6 +109,23 @@ CBMutableCharacteristic *WIDTestCharacteristic(CBUUID *uuid, BOOL notifying) {
 - (NSUUID *)identifier { return self.fakeIdentifier; }
 - (NSUInteger)maximumUpdateValueLength { return 64; }
 @end
+
+@interface WIDTestStreamChannel : NSObject
+@property(nonatomic, strong) CBCentral *peer;
+@property(nonatomic, strong) NSInputStream *inputStream;
+@property(nonatomic, strong) NSOutputStream *outputStream;
+@end
+@implementation WIDTestStreamChannel
+- (CBL2CAPPSM)PSM { return 0x85; }
+@end
+
+CBL2CAPChannel *WIDTestChannel(CBCentral *peer, NSData *data) {
+    WIDTestStreamChannel *channel = [WIDTestStreamChannel new];
+    channel.peer = peer;
+    channel.inputStream = [NSInputStream inputStreamWithData:data];
+    channel.outputStream = [NSOutputStream outputStreamToMemory];
+    return (CBL2CAPChannel *)channel;
+}
 
 @interface WIDFakeRequest : CBATTRequest
 @property(nonatomic, strong) CBCentral *fakeCentral;
@@ -138,5 +161,8 @@ CBATTRequest *WIDTestWriteRequest(CBCentral *central, CBCharacteristic *characte
 }
 void WIDTestSetUpdateReady(CBPeripheralManager *manager, BOOL writable) { ((WIDFakePeripheralManager *)manager).writable = writable; }
 NSArray<NSData *> *WIDTestNotifications(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).notifications; }
+NSUInteger WIDTestResponseCount(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).responseCount; }
 NSUInteger WIDTestRemoveServicesCount(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).removeServicesCount; }
+NSUInteger WIDTestUnpublishCount(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).unpublishCount; }
 CBCharacteristic *WIDTestInput(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).fakeService.characteristics[1]; }
+CBMutableService *WIDTestPublishedService(CBPeripheralManager *manager) { return ((WIDFakePeripheralManager *)manager).fakeService; }

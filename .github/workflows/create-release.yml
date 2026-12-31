@@ -40,6 +40,9 @@ jobs:
         id: detect
         run: |
           set -euo pipefail
+          if [[ -d waltid-identity/waltid-applications/waltid-verifier-demo-compose/androidApp ]]; then
+            echo "verifier=true" >> "$GITHUB_OUTPUT"
+          fi
           module_dir="waltid-identity/waltid-applications/waltid-wallet-demo-compose/androidApp"
           if [ -d "$module_dir" ]; then
             echo "Compose app module found, APK will be built."
@@ -103,13 +106,25 @@ jobs:
           cp "$apk" "$dest"
           echo "path=$dest" >> "$GITHUB_OUTPUT"
 
-      - name: Create release and attach APK if present
+      - name: Build signed verifier release asset
+        if: steps.detect.outputs.verifier == 'true'
+        id: verifier
+        uses: ./waltid-identity/.github/actions/build-verifier-apk
+        with:
+          variant: production
+          version: ${{ inputs.version }}
+          keystore: ${{ secrets.VERIFIER_ANDROID_KEYSTORE }}
+          password: ${{ secrets.VERIFIER_ANDROID_STORE_PASSWORD }}
+
+      - name: Create release and attach APKs if present
         uses: softprops/action-gh-release@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ inputs.tag }}
-          files: ${{ steps.apk.outputs.path }}
+          files: |
+            ${{ steps.apk.outputs.path }}
+            ${{ steps.verifier.outputs.path }}
           fail_on_unmatched_files: false
           prerelease: ${{ contains(inputs.tag, 'PRE-RELEASE') }}
           make_latest: ${{ inputs.make_latest }}
@@ -137,7 +152,7 @@ jobs:
         env:
           APK_PATH: ${{ steps.apk.outputs.path }}
           FIREBASE_APP_ID: 1:548517295104:android:cb044a978d7d49e7e154e5
-          FIREBASE_GROUPS: General
+          FIREBASE_GROUPS: general
           FIREBASE_PROJECT: waltid-compose-app
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
@@ -150,3 +165,14 @@ jobs:
           else
             echo "::notice::Firebase distribute script not present on this ref; skipping."
           fi
+
+      - name: Distribute the same verifier release asset to Firebase
+        if: steps.verifier.outputs.path != ''
+        env:
+          APK_PATH: ${{ steps.verifier.outputs.path }}
+          FIREBASE_APP_ID: ${{ steps.verifier.outputs.app-id }}
+          FIREBASE_GROUPS: general
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+          RELEASE_NOTES_FILE: ${{ runner.temp }}/firebase-release-notes.txt
+        run: bash waltid-identity/.github/scripts/mobile-ci/distribute-firebase-android.sh

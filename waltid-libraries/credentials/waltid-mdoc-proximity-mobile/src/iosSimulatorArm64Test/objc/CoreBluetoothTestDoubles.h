@@ -12,9 +12,13 @@ NSUInteger WIDTestDisconnects(CBCentralManager *central);
 CBMutableCharacteristic *WIDTestCharacteristic(CBUUID *uuid, BOOL notifying);
 
 CBPeripheralManager *WIDTestPeripheralManager(id<CBPeripheralManagerDelegate> delegate);
+CBL2CAPChannel *WIDTestChannel(CBCentral *peer, NSData *data);
 CBCentral *WIDTestReaderCentral(void);
 CBATTRequest *WIDTestWriteRequest(CBCentral *central, CBCharacteristic *characteristic, NSData *value);
 void WIDTestSetUpdateReady(CBPeripheralManager *manager, BOOL writable);
 NSArray<NSData *> *WIDTestNotifications(CBPeripheralManager *manager);
+NSUInteger WIDTestResponseCount(CBPeripheralManager *manager);
 NSUInteger WIDTestRemoveServicesCount(CBPeripheralManager *manager);
+NSUInteger WIDTestUnpublishCount(CBPeripheralManager *manager);
 CBCharacteristic *WIDTestInput(CBPeripheralManager *manager);
+CBMutableService *WIDTestPublishedService(CBPeripheralManager *manager);

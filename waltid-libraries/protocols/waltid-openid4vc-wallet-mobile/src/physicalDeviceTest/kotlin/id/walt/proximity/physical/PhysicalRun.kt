@@ -31,7 +31,7 @@ class PhysicalActivity : Activity() {
 class PhysicalMdocService : AndroidMdocHostApduService()
 
 /** Local control files may contain public engagement material; shared evidence never includes them. */
-internal class PhysicalRun(private val role: String) : AutoCloseable {
+internal class PhysicalRun(private val role: String, mobileReader: Boolean = false) : AutoCloseable {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext
     private val arguments = InstrumentationRegistry.getArguments()
@@ -46,15 +46,21 @@ internal class PhysicalRun(private val role: String) : AutoCloseable {
         check(arguments.getString("controllerIsLocal") == "true") { "CI cannot run physical tests" }
         check(!arguments.getString("selectedDeviceId").isNullOrBlank()) { "An explicit device selector is required" }
         check(arguments.getString("fixture") == "synthetic-ada-v1") { "Only the disposable synthetic fixture is permitted" }
-        check(arguments.getString("peerRevision") == PEER_REVISION) { "Pinned reader revision is required" }
+        if (mobileReader) {
+            check(role == "holder" && arguments.getString("readerProduct") == "VerifierSDK")
+            check(configuration.matches(Regex("(ble-gatt|nfc-static|nfc-negotiated)-(central|peripheral)")))
+            check(arguments.getString("peerRevision") == null)
+        } else {
+            check(arguments.getString("peerRevision") == PEER_REVISION) { "Pinned reader revision is required" }
+            check(configuration in setOf("ble-gatt-central", "ble-gatt-peripheral", "ble-l2cap-central",
+                "ble-l2cap-peripheral", "nfc-direct-disconnect", "nfc-ble-continuation")) { "Unsupported peer configuration" }
+        }
         check(Build.VERSION.SDK_INT >= 30 && !Build.FINGERPRINT.startsWith("generic")
             && !Build.MODEL.contains("sdk", ignoreCase = true)
             && !Build.HARDWARE.contains("goldfish") && !Build.HARDWARE.contains("ranchu")) {
             "Physical tests require supported real hardware"
         }
         check(context.packageName == "id.walt.proximity.physical") { "The isolated physical test APK is required" }
-        check(configuration in setOf("ble-gatt-central", "ble-gatt-peripheral", "ble-l2cap-central",
-            "ble-l2cap-peripheral", "nfc-direct-disconnect", "nfc-ble-continuation")) { "Unsupported peer configuration" }
         val features = if (configuration.startsWith("nfc")) {
             listOf(if (role == "holder") PackageManager.FEATURE_NFC_HOST_CARD_EMULATION else PackageManager.FEATURE_NFC)
         } else listOf(PackageManager.FEATURE_BLUETOOTH_LE)
