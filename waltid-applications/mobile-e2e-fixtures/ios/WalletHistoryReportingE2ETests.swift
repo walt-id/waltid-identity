@@ -43,7 +43,9 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
         try await finishDeferredIssuance(ui, environment: environment, base: base)
 
         let request = try await response(base, "history/presentation")
-        ui.openWalletLink(try XCTUnwrap(request["request"] as? String))
+        // Hand the signed request to the running wallet. Typing the entire URL through
+        // the simulator keyboard can stall the scanner before history is exercised.
+        ui.openDeepLink(try XCTUnwrap(request["request"] as? String))
         let share = element("wallet.presentationSubmitButton")
         XCTAssertTrue(share.waitForExistence(timeout: 45))
         try withholdBirthDateAndShare(share)
@@ -232,7 +234,10 @@ final class WalletHistoryReportingE2ETests: XCTestCase {
             guard let element = match(), element.isHittable else { return false }
             return element.frame.maxY <= (action?.frame.minY ?? .infinity)
         }
-        for _ in 0..<10 where !visible() { app.swipeUp(velocity: .slow) }
+        for _ in 0..<10 {
+            if visible() { return }
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertTrue(visible(), "Control unavailable: " + (match()?.description ?? "no hittable match"))
     }
 
