@@ -178,6 +178,13 @@ object WalletPresentationHandler {
         }
     }
 
+    // responseMode is mutable. A preview caller must not be able to downgrade a retained encrypted refusal.
+    private fun ResolvedAuthorizationRequest.refusalSnapshot(): ResolvedAuthorizationRequest = when (this) {
+        is ResolvedAuthorizationRequest.Plain -> copy(authorizationRequest = authorizationRequest.copy())
+        is ResolvedAuthorizationRequest.UnsignedRequestObject -> copy(authorizationRequest = authorizationRequest.copy())
+        is ResolvedAuthorizationRequest.AuthenticatedRequestObject -> copy(authorizationRequest = authorizationRequest.copy())
+    }
+
     private val previewedAuthorizationRequests =
         PreviewSessionStore<PreviewedPresentation>(sessionName = "Presentation")
     private val previewedDcApiRequests =
@@ -678,7 +685,7 @@ object WalletPresentationHandler {
                 wallet = wallet,
                 preview = PreviewedPresentation.Invalid(
                     requestUrl = request.requestUrl,
-                    resolvedAuthorizationRequest = resolvedAuthorizationRequest,
+                    resolvedAuthorizationRequest = resolvedAuthorizationRequest.refusalSnapshot(),
                     error = validation.error,
                 ),
             )
@@ -722,7 +729,7 @@ object WalletPresentationHandler {
                 wallet = wallet,
                 preview = PreviewedPresentation.Invalid(
                     requestUrl = request.requestUrl,
-                    resolvedAuthorizationRequest = resolvedAuthorizationRequest,
+                    resolvedAuthorizationRequest = resolvedAuthorizationRequest.refusalSnapshot(),
                     error = availabilityError,
                 ),
             )
@@ -1380,7 +1387,7 @@ object WalletPresentationHandler {
         return notifyDecline(wallet.history, event, onEvent) {
             PresentationRequestValidator.requireErrorResponseCanBeSent(preview.resolvedAuthorizationRequest)
             WalletPresentFunctionality2.walletRejectHandling(
-                authorizationRequest = preview.resolvedAuthorizationRequest.requestWithEffectiveMetadata,
+                resolvedAuthorizationRequest = preview.resolvedAuthorizationRequest,
                 error = errorCode,
                 errorDescription = request.errorDescription.takeIf { detectedError == null },
             )
@@ -1410,7 +1417,7 @@ object WalletPresentationHandler {
         return notifyDecline(wallet?.history, event, onEvent) {
             PresentationRequestValidator.requireErrorResponseCanBeSent(resolved)
             WalletPresentFunctionality2.walletRejectHandling(
-                authorizationRequest = resolved.requestWithEffectiveMetadata,
+                resolvedAuthorizationRequest = resolved,
                 error = request.errorCode ?: WalletPresentFunctionality2.OID4VPErrorCode.ACCESS_DENIED.code,
                 errorDescription = request.errorDescription,
             )

@@ -6,6 +6,15 @@ import id.walt.verifier.openid.models.openid.OpenID4VPResponseType
 import io.ktor.http.decodeURLPart
 import io.ktor.http.decodeURLQueryComponent
 
+internal fun String?.isDirectPostModeValue(): Boolean = this == "direct_post" || this == "direct_post.jwt"
+
+internal fun AuthorizationRequest.hasForbiddenDirectPostRedirect(): Boolean =
+    responseMode in OpenID4VPResponseMode.DIRECT_POST_RESPONSES && redirectUri != null
+
+internal fun AuthorizationRequest.requireNoDirectPostRedirect() {
+    require(!hasForbiddenDirectPostRedirect()) { "A direct post request must omit redirect_uri" }
+}
+
 internal fun AuthorizationRequest.walletResponseMode(): OpenID4VPResponseMode? =
     responseMode ?: when (responseType) {
         OpenID4VPResponseType.VP_TOKEN,
