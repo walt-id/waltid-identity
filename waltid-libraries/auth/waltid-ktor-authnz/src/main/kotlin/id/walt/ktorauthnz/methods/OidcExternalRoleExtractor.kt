@@ -22,12 +22,11 @@ object OidcExternalRoleExtractor {
             ?: emptySet()
 
         val configuredClientId = extractionConfig.clientId ?: config.clientId
-        val clientRolesRoot = resolvePath(idTokenPayload, extractionConfig.clientRolesClaimPath)
-            ?.jsonObject
+        val clientRolesRoot = resolvePath(idTokenPayload, extractionConfig.clientRolesClaimPath) as? JsonObject
 
         val allClientRoles = clientRolesRoot
             ?.mapValues { (_, value) ->
-                value.jsonObject["roles"]?.asStringSet().orEmpty()
+                (value as? JsonObject)?.get("roles")?.asStringSet().orEmpty()
             }
             .orEmpty()
             .filterValues { it.isNotEmpty() }
@@ -43,8 +42,10 @@ object OidcExternalRoleExtractor {
         )
     }
 
+    /** [path] is the name of a claim, which may itself contain dots (`https://example.com/roles`), or a dotted path. */
     private fun resolvePath(input: JsonObject, path: String): JsonElement? {
         if (path.isBlank()) return null
+        input[path]?.let { return it }
 
         val segments = path.split('.')
         var current: JsonElement = input
@@ -54,11 +55,9 @@ object OidcExternalRoleExtractor {
         return current
     }
 
+    /** Role names are strings: `null`, numbers, booleans and objects in the list are no roles, not even as text. */
     private fun JsonElement.asStringSet(): Set<String> = when (this) {
-        is JsonArray -> this.mapNotNull {
-            runCatching { it.jsonPrimitive.content }.getOrNull()
-        }.toSet()
-
+        is JsonArray -> mapNotNull { (it as? JsonPrimitive)?.takeIf { role -> role.isString }?.content }.toSet()
         else -> emptySet()
     }
 }
