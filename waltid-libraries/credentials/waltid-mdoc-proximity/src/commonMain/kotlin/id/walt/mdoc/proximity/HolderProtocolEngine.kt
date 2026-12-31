@@ -35,6 +35,8 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -933,6 +935,7 @@ class MdocHolderProtocolEngine(
                         disclosure = exchange,
                     )
                     requestProcessor.responseSent(context)
+                    if (terminate) finishBleTransfer(connection)
                 }
                 if (terminate) {
                     mutableState.value = MdocHolderSessionState.Terminating(exchange)
@@ -962,6 +965,7 @@ class MdocHolderProtocolEngine(
                 if (next.data == null) {
                     when (next.statusCode) {
                         SessionStatusCode.SESSION_TERMINATION -> {
+                            finishBleTransfer(connection)
                             closeReason = ProximityCloseReason.COMPLETED
                             mutableState.value = MdocHolderSessionState.Completed(exchange)
                             return MdocHolderSessionResult.Completed(exchange)
@@ -1011,6 +1015,18 @@ class MdocHolderProtocolEngine(
                 }
             }
         }
+    }
+
+    private suspend fun finishBleTransfer(connection: ProximityConnection) {
+        if (connection.kind != ProximityTransportKind.BLE) return
+        // Stay in a cancellable phase until queued bytes drain. The source still owns
+        // idempotent resource cleanup in finally, including when this wait is cancelled.
+        try {
+            connection.close(ProximityCloseReason.COMPLETED)
+        } catch (_: ProximityException) {
+            // A reader can disconnect before GATT End. As in cleanup, keep the send result.
+        }
+        currentCoroutineContext().ensureActive()
     }
 
     private suspend fun connectAndReceiveEstablishment(

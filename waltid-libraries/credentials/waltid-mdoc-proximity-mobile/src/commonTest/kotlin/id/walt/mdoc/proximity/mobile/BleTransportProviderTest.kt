@@ -409,9 +409,41 @@ class BleTransportProviderTest {
             assertTrue(raw.closeReasons.isEmpty())
             if (disconnect) raw.incomingPackets.close()
             closing.await()
-            assertEquals(if (disconnect) 250L else 1000L, testScheduler.currentTime - start)
+            assertEquals(if (disconnect) 250L else 15_000L, testScheduler.currentTime - start)
             assertEquals(listOf(ProximityCloseReason.COMPLETED), raw.closeReasons)
         }
+    }
+
+    @Test
+    fun `local socket flush can precede the last L2CAP read by several seconds`() = runTest {
+        val socket = FakeRawConnection(BleRawBearer.L2CAP, null)
+        val receiver = BleL2capMessageDecoder(8_192)
+        val delivered = mutableListOf<ByteString>()
+        val raw = object : BleRawConnection by socket {
+            override suspend fun write(bytes: ByteArray) {
+                launch {
+                    for (start in bytes.indices step 1_251) {
+                        if (start > 0) delay(1_730)
+                        if (socket.closeReasons.isNotEmpty()) return@launch
+                        delivered += receiver.feed(bytes.copyOfRange(start, minOf(start + 1_251, bytes.size)))
+                    }
+                    socket.incomingPackets.close()
+                }
+                delay(5_918)
+            }
+        }
+        val platform = FakePlatform()
+        val prepared = provider(BleMdocRoles.PeripheralServer(peripheralUuid), platform)
+            .prepare(context.copy(maximumMessageBytes = 8_192), this)
+        platform.peripheral.connection.complete(raw)
+        val connection = prepared.awaitConnection()
+        val response = ByteString(ByteArray(7_744) { it.toByte() })
+        connection.send(response)
+        connection.close(ProximityCloseReason.COMPLETED)
+        assertEquals(1, delivered.size)
+        assertEquals(response, delivered.single())
+        assertEquals(10_380L, testScheduler.currentTime)
+        assertEquals(listOf(ProximityCloseReason.COMPLETED), socket.closeReasons)
     }
 
     @Test
@@ -442,6 +474,32 @@ class BleTransportProviderTest {
         assertEquals(1, delivered.size, "Closing the native socket must not discard the queued response")
         assertContentEquals(response.toByteArray(), BleL2capMessageDecoder(8_192).feed(delivered.single()).single().toByteArray())
         assertEquals(listOf(ProximityCloseReason.COMPLETED), delegate.closeReasons)
+    }
+
+    @Test
+    fun `cancelling a completed close interrupts both GATT finish and the peer drain`() = runTest {
+        for (bearer in listOf(BleRawBearer.GATT, BleRawBearer.L2CAP)) {
+            val platform = FakePlatform()
+            val prepared = provider(BleMdocRoles.CentralClient(centralUuid), platform).prepare(context, this)
+            val raw = FakeRawConnection(bearer, 20)
+            if (bearer == BleRawBearer.GATT) raw.finishGate = CompletableDeferred()
+            platform.central.connection.complete(raw)
+            val connection = prepared.awaitConnection()
+            connection.send(ByteString(byteArrayOf(1)))
+
+            val closing = launch { connection.close(ProximityCloseReason.COMPLETED) }
+            advanceTimeBy(250)
+            assertTrue(raw.closeReasons.isEmpty())
+            assertEquals(if (bearer == BleRawBearer.GATT) 0 else 1, raw.finishCount)
+            val cancelledAt = testScheduler.currentTime
+            closing.cancel()
+            closing.join()
+            prepared.close(ProximityCloseReason.CANCELLED)
+
+            assertEquals(cancelledAt, testScheduler.currentTime)
+            assertEquals(listOf(ProximityCloseReason.CANCELLED), raw.closeReasons)
+            assertEquals(listOf(ProximityCloseReason.CANCELLED), platform.central.closeReasons)
+        }
     }
 
     @Test

@@ -105,10 +105,13 @@ consent. Conventional handover does not close the selected BLE connection; NFCv2
 hybrid retrieval remains viable while its alternate bearer is active or connecting.
 
 When the holder queues a terminal response, the GATT End write has a 30-second
-inactivity timeout. After that write returns, the holder keeps the service
-alive until peer disconnect or a further one second for queued notifications.
-This includes an empty response sent when reader trust policy rejects a request.
-The shared transport owns this wait for both Android and CoreBluetooth.
+inactivity timeout. After GATT End or a successful L2CAP write, the holder
+allows up to 15 seconds for outstanding data to drain. A peer disconnect ends
+the wait early. During a terminal BLE disclosure, the wallet stays in
+`SendingResponse` until the drain ends. The holder can cancel this wait,
+which closes the bearer immediately. Cancellation cannot retract data already
+handed to the radio. Empty responses, including trust policy rejections, also
+get time to drain during cleanup. Android and iOS share this behavior.
 
 Android hosts can override `AndroidMdocHostApduService.onIdleNdefSelected`
 to request their sharing UI once per idle field. The service rejects this
@@ -127,9 +130,8 @@ device's default wallet.
 Wi-Fi Aware forwards local and observed platform closure without starting an
 additional socket read.
 
-Successful L2CAP completion permits a one-second drain before native cleanup.
-This allows queued response bytes to leave the radio stack; it is not a reader
-acknowledgement. Cancellation and error cleanup remain immediate.
+Local write completion and disconnect cannot confirm that the reader accepted
+the presentation. Cancellation and error closes skip the drain.
 
 ## Wi-Fi Aware
 

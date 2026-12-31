@@ -436,10 +436,21 @@ class WalletDemoProximityTestScenarios {
         onNodeWithTag(WalletUiTestTags.ProximityCancel).assertIsDisplayed().performClick()
         assertTrue(cancelled)
         runOnIdle { state.value = state.value.copy(sessionState = ProximityState.Cancelled) }
+        onNodeWithText("Presentation cancelled").assertIsDisplayed()
         onAllNodesWithTag(WalletUiTestTags.ProximityReview).assertCountEquals(0)
         onAllNodesWithText("Proof of eligibility").assertCountEquals(0)
         onAllNodesWithTag(WalletUiTestTags.ProximityApprove).assertCountEquals(0)
         onNodeWithTag(WalletUiTestTags.ProximityDone).assertIsDisplayed()
+
+        runOnIdle { state.value = state.value.copy(sentResponses = 1) }
+        onNodeWithText("Stopped waiting").assertIsDisplayed()
+        onNodeWithText("The reader may already have received your data.").assertIsDisplayed()
+        onNodeWithText("Your wallet sent 1 earlier response in this session.").assertIsDisplayed()
+        onAllNodesWithText("Presentation cancelled").assertCountEquals(0)
+
+        runOnIdle { state.value = state.value.copy(deliveryUncertain = true) }
+        onNodeWithText("Delivery uncertain").assertIsDisplayed()
+        onAllNodesWithText("Stopped waiting").assertCountEquals(0)
     }
 
     fun reviewDoesNotInventAnIdentityForAnUnsignedReader() = runComposeUiTest {
