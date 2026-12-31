@@ -18,6 +18,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assert
@@ -906,15 +907,22 @@ class WalletDemoSharingReviewTestScenarios {
         onNodeWithTag(WalletDemoSharingReviewTestTags.CancelButton).assertIsDisplayed()
         onAllNodesWithTag(WalletUiTestTags.PresentationRejectButton).assertCountEquals(0)
 
-        onNodeWithTag(WalletDemoSharingReviewTestTags.ShareButton).performClick()
-        assertEquals(
-            setOf(WalletDemoPresentationCredentialSelection("pid", "credential-1")),
-            submitted?.credentials,
-        )
-        assertEquals(false, cancelled)
+        // Cancel is available while the credential information for Share is still loading.
+        val share = WalletDemoSharingReviewTestTags.ShareButton
+        waitUntil(timeoutMillis = 5_000) {
+            onAllNodes(hasTestTag(share) and isEnabled()).fetchSemanticsNodes().size == 1
+        }
+        onNodeWithTag(share).assertIsEnabled().performClick()
+        runOnIdle {
+            assertEquals(
+                setOf(WalletDemoPresentationCredentialSelection("pid", "credential-1")),
+                submitted?.credentials,
+            )
+            assertEquals(false, cancelled)
+        }
 
         onNodeWithTag(WalletDemoSharingReviewTestTags.CancelButton).performClick()
-        assertEquals(true, cancelled)
+        runOnIdle { assertEquals(true, cancelled) }
     }
 
     /** A submission in flight must not be able to start a second one for the same request. */

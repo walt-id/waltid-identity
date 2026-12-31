@@ -110,6 +110,8 @@ async function run() {
   const forcedRefreshes = () => refreshes().filter(request => request.mode === 'FORCE');
   const click = async locator => {
     await expect(locator).toBeVisible({ timeout: 30000 });
+    // The scanner's ARIA button can be visible below the viewport as its sheet slides in.
+    await expect(locator).toBeInViewport({ ratio: 1 });
     await waitForSettledImage(page, await locator.boundingBox());
     await clickControl(page, locator);
   };

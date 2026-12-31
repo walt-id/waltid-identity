@@ -1,6 +1,13 @@
 import CryptoKit
 import XCTest
 
+@MainActor
+private func waitForKeyIDCopyFeedback(_ button: XCUIElement, timeout: TimeInterval) -> Bool {
+    // Compose clears the announcement after two seconds. Read it as soon as tap returns,
+    // before a predicate waiter's first poll can miss it on a busy simulator.
+    return waitForWalletAccessibility(timeout: timeout) { button.value as? String == "Key ID copied" }
+}
+
 /// End-to-end UI tests for the Compose wallet demo app against the public demo stack.
 ///
 /// Tests the full user flow: launch app, receive credential, present credential,
@@ -109,13 +116,13 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         let copy = app.buttons["wallet.settingsKeyIdCopy"]
         XCTAssertTrue(copy.waitForExistence(timeout: 10))
         XCTAssertEqual(copy.label, "Copy key ID")
+        XCTAssertNotEqual(copy.value as? String, "Key ID copied")
         XCTAssertFalse(app.buttons["wallet.settingsDidCopy"].exists)
         XCTAssertEqual(app.buttons["wallet.settingsPublicJwkCopy"].label, "Copy public key as JWK")
         // Auditing the native tree also catches unlabeled tooltip wrappers beside labeled buttons.
         try app.performAccessibilityAudit(for: [.elementDetection, .hitRegion, .sufficientElementDescription, .trait])
         copy.tap()
-        let copied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Key ID copied"), object: copy)
-        XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 5), .completed)
+        XCTAssertTrue(waitForKeyIDCopyFeedback(copy, timeout: 5), "Missing Key ID copied announcement")
         XCTAssertEqual(copy.label, "Copy key ID")
     }
 
@@ -230,13 +237,12 @@ final class PublicDemoBackendE2ETests: XCTestCase {
         XCTAssertEqual(title.label, "Scan QR code")
         XCTAssertTrue(preview.waitForExistence(timeout: 5))
         XCTAssertFalse(input.exists)
-        let keyboardHidden = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.keyboards.firstMatch)
-        XCTAssertEqual(XCTWaiter.wait(for: [keyboardHidden], timeout: 5), .completed)
+        XCTAssertTrue(waitForWalletAccessibility(timeout: 5) { !app.keyboards.firstMatch.exists },
+            "Switching back to the camera must close the keyboard")
         ui.tapButton(identifier: "wallet.scanMode", fallbackLabel: "Enter a link")
-        let restoredDraft = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "exists == true AND value == %@", "openid4vp://fixture"), object: input
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [restoredDraft], timeout: 5), .completed)
+        XCTAssertTrue(waitForWalletAccessibility(timeout: 5) {
+            input.exists && input.value as? String == "openid4vp://fixture"
+        }, "Returning to manual entry must restore the original draft")
         ui.tapButton(identifier: "wallet.flowBack", fallbackLabel: "Close scanner")
         XCTAssertTrue(app.buttons["wallet.scanButton"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.descendants(matching: .any)["wallet.presentationInput"].exists)
@@ -434,7 +440,8 @@ final class PublicDemoBackendE2ETests: XCTestCase {
 
     private func assertPinKeyboardAboveAction(_ app: XCUIApplication) {
         let keyboard = app.keyboards.firstMatch
-        XCTAssertTrue(keyboard.keys["1"].waitForExistence(timeout: 5), "PIN input must open the on-screen number pad, not just a keyboard accessory")
+        XCTAssertTrue(waitForWalletAccessibility(timeout: 5) { keyboard.keys["1"].exists },
+            "PIN input must open the on-screen number pad, not just a keyboard accessory")
         for digit in 0...9 {
             XCTAssertTrue(keyboard.keys[String(digit)].isHittable, "PIN number key \(digit) must be visible and tappable")
         }
@@ -907,8 +914,7 @@ final class WalletIdentitySetupUITests: XCTestCase {
         let disclosureFrame = disclosure.frame
         let copy = app.buttons["wallet.settingsKeyIdCopy"]
         ui.tapButton(identifier: "wallet.settingsKeyIdCopy", fallbackLabel: "Copy key ID")
-        let copied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Key ID copied"), object: copy)
-        XCTAssertEqual(XCTWaiter.wait(for: [copied], timeout: 3), .completed)
+        XCTAssertTrue(waitForKeyIDCopyFeedback(copy, timeout: 3), "Missing Key ID copied announcement")
         XCTAssertEqual(disclosure.frame, disclosureFrame, "Copy feedback must not move the disclosure button")
         XCTAssertFalse(app.staticTexts["wallet.settingsPublicJwk"].exists)
         capture("technical-copy", app: app)

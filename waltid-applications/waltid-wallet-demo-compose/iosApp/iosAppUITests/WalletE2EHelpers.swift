@@ -188,7 +188,7 @@ final class WalletE2EUI {
         if tagged.firstMatch.waitForExistence(timeout: 20) {
             // Navigation 3 retains both pages during motion; wait for the active page.
             guard waitForUniqueButton(identifier: identifier) else {
-                XCTFail("Button remained ambiguous after navigation: \(identifier)")
+                XCTFail("Expected exactly one button after navigation: \(identifier)")
                 return
             }
         }
@@ -361,12 +361,10 @@ final class WalletE2EUI {
         }
         return elements[0]
     }
+
     private func waitForUniqueButton(identifier: String) -> Bool {
-        let deadline = ProcessInfo.processInfo.systemUptime + 5
-        let unique = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            guard ProcessInfo.processInfo.systemUptime < deadline,
-                  let root = try? self.app.snapshot(),
-                  ProcessInfo.processInfo.systemUptime < deadline else { return false }
+        waitForWalletAccessibility(timeout: 5) {
+            guard let root = try? app.snapshot() else { return false }
             var pending = root.children
             var matches = 0
             while let element = pending.popLast() {
@@ -380,8 +378,6 @@ final class WalletE2EUI {
                 pending.append(contentsOf: element.children)
             }
             return matches == 1
-        }, object: nil)
-        return XCTWaiter.wait(for: [unique], timeout: 5) == .completed
-            && ProcessInfo.processInfo.systemUptime < deadline
+        }
     }
 }
