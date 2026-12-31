@@ -139,6 +139,29 @@ class WalletCoreFrameworkWorkflowTest(unittest.TestCase):
         promote = (GITHUB / "workflows/promote.yml").read_text()
         self.assertNotIn("mobile-sdk-docs.yml", promote)
 
+    def test_apple_visual_jobs_run_independently_and_gate_the_build(self):
+        for job, flag, renderer, functional, suite in (
+            ("wallet-visual-swiftui", "run-visual-native", "swiftui", "wallet-native-consumer-tests", "run-native"),
+            ("wallet-visual-compose-ios", "run-visual-compose", "compose-ios", "ios-simulator-tests", "run-ios-simulator"),
+        ):
+            with self.subTest(job=job):
+                visual = job_block(self.macos, job)
+                self.assertIn("if: ${{ inputs." + flag + " }}", visual)
+                self.assertIn("renderer: " + renderer, visual)
+                self.assertIn("uses: ./waltid-identity/.github/actions/wallet-visual", visual)
+                self.assertNotIn("continue-on-error", visual)
+                self.assertNotIn(functional, visual)
+                tests = job_block(self.macos, functional)
+                self.assertIn("if: ${{ inputs." + suite + " }}", tests)
+                self.assertNotIn("actions/wallet-visual", tests)
+        swiftui = job_block(self.macos, "wallet-visual-swiftui")
+        self.assertIn("needs: [wallet-core-framework, wallet-native-app-test-build]", swiftui)
+        self.assertIn("needs.wallet-native-app-test-build.outputs.native-artifact", swiftui)
+        self.assertIn("test-products-artifact:", swiftui)
+        build = (GITHUB / "workflows/build.yml").read_text()
+        self.assertIn("uses: ./.github/workflows/gradle-macos.yml", job_block(build, "ios-tests"))
+        self.assertIn("      - ios-tests\n", job_block(build, "ci-gate"))
+
     def test_docs_restore_skips_the_link_and_docc_uses_that_framework(self):
         macos_docs = self.docs.split("  mobile-sdk-docs:\n", 1)[1].split("\n  publish:\n", 1)[0]
         restore = macos_docs.index("Restore the shared release framework")
