@@ -1,6 +1,7 @@
 package id.walt.openid4vp.conformance.adapter
 
 import id.walt.openid4vp.conformance.config.ConformanceConfig
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
 import id.walt.openid4vp.conformance.testplans.keys.ClientAttestationTestAuthority
 import io.ktor.client.*
 import io.ktor.client.request.*
@@ -13,6 +14,25 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.json.*
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
+import java.net.URI
+import id.walt.wallet2.handlers.WalletIssuanceSessionService
+import id.walt.wallet2.handlers.WalletIssuanceSessionRequest
+import id.walt.wallet2.handlers.WalletIssuanceAuthorizationCallback
+import id.walt.wallet2.handlers.ReceiveCredentialResult
+import id.walt.wallet2.handlers.ReceiveCredentialsResult
+import id.walt.wallet2.handlers.WalletIssuanceErrorCode
+import id.walt.wallet2.handlers.WalletIssuanceOutcome
+import id.walt.wallet2.handlers.WalletCredentialSelection
+import id.walt.wallet2.handlers.CredentialHolderBinding
+import id.waltid.openid4vci.wallet.authorization.AuthorizationResponseParser
+import id.waltid.openid4vci.wallet.metadata.AuthorizationServerIssuerMismatchException
+import id.waltid.openid4vci.wallet.metadata.IssuerMetadataResolver
+import id.waltid.openid4vci.wallet.offer.CredentialOfferParser
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CancellationException
 
 /**
  * VCI Wallet Conformance Test Adapter
@@ -26,20 +46,24 @@ import kotlinx.serialization.json.*
  * 3. For pre-auth: directly calls wallet-api2 `/receive` endpoint
  * 4. For auth code: initiates OAuth flow via `/receive/authorization-url`
  * 5. The runner follows the suite's authorization redirects
- * 6. Callback at `/callback` completes token exchange and credential fetch
+ * 6. Validate the complete redirect to `/callback` before wallet token exchange and credential fetch
  *
  * ## Endpoints
  *
- * - `GET/POST /credential-offer` - Receives credential offers from conformance suite
+ * - `POST /credential-offer` - Receives credential offers from conformance suite
  * - `GET /callback` - OAuth authorization callback
  * - `GET /health` - Health check
- * - `POST /wallet-instance-attestation/jwk` - Test attester, when one is supplied
+ *
+ * ## Loopback-only controls
+ *
+ * - `POST /issuance-session` - Local SDK session driver
+ * - `POST /wallet-instance-attestation/jwk` - Wallet2 test attester
  *
  * ## Configuration
  *
  * - Default wallet-api2 URL: `http://127.0.0.1:7005`
  * - Default adapter port: 7007
- * - Binds to 0.0.0.0 for Docker container accessibility
+ * - Only the suite listener binds to 0.0.0.0 for Docker container accessibility
  *
  * @param walletApiUrl Base URL of wallet-api2 service
  * @param adapterPort Port to listen on
@@ -48,19 +72,30 @@ import kotlinx.serialization.json.*
  * @param testKeyId Registered client key, also the holder key in single-copy mode
  * @param attestationAuthority Test attester for plans using attestation-based client authentication
  * @param useScope Authorize the offered configuration by scope, as HAIP requires
- * @param batchHolderKeyIds Two distinct stored holder keys for the explicit batch gate; empty for single-copy plans
+ * @param batchHolderKeyIds Two distinct stored holder keys for batch modules; empty for single-copy plans
+ * @param batchVerifier Reads and presents the exact returned IDs before a full-plan batch can qualify
+ * @param issuanceSessions In-process SDK session resolver for FAPI VCI modules
+ * @param deferredTimeoutMillis Maximum polling budget for retained deferred issuance
+ * @param controlPort Loopback port for the session driver and test attester
+ * @param executionMode Full plans need wallet-scoped continuations even for a single credential
  */
 class VciWalletConformanceAdapter(
     private val walletApiUrl: String = "http://127.0.0.1:7005",
-    private val adapterPort: Int = 7007,
+    private val adapterPort: Int = ConformanceConfig.VCI_WALLET_ADAPTER_PORT,
     private var walletId: String? = null,
     private val testDid: String? = null,
     private val testKeyId: String? = null,
     private val attestationAuthority: ClientAttestationTestAuthority? = null,
     private val useScope: Boolean = false,
     private val batchHolderKeyIds: List<String> = emptyList(),
+    private val issuanceSessions: (suspend (String) -> WalletIssuanceSessionService)? = null,
+    private val deferredTimeoutMillis: Long = ConformanceConfig.HTTP_REQUEST_TIMEOUT_MS - 5_000L,
+    private val controlPort: Int = ConformanceConfig.VCI_WALLET_CONTROL_PORT,
+    private val executionMode: ConformanceExecutionMode = ConformanceExecutionMode.current,
+    private val batchVerifier: VciBatchHolderVerifier? = null,
 ) {
     init {
+        require(deferredTimeoutMillis > 0) { "Deferred polling budget must be positive" }
         require(batchHolderKeyIds.isEmpty() ||
             (batchHolderKeyIds.size == 2 && batchHolderKeyIds.all(String::isNotBlank) && batchHolderKeyIds.distinct().size == 2)) {
             "The batch conformance adapter requires two distinct stored holder keys"
@@ -68,17 +103,8 @@ class VciWalletConformanceAdapter(
     }
 
     private var server: EmbeddedServer<*, *>? = null
+    private var controlServer: EmbeddedServer<*, *>? = null
     private var httpClient: HttpClient? = null
-
-    /**
-     * Authorization codes captured at [getRedirectUri], keyed by the `state` that produced them.
-     *
-     * The authorization leg is driven by simply GETting the authorization URL with a redirect-following
-     * client: the authorization server's redirect lands back on this adapter's own callback, which
-     * records the code here. That is the real redirect path a browser would take, and it avoids
-     * needing a second HTTP client configured without redirect following.
-     */
-    private val authorizationCodesByState = mutableMapOf<String, String>()
 
     /** Get the credential offer endpoint URL for conformance suite configuration */
     fun getCredentialOfferEndpoint(): String = "http://127.0.0.1:$adapterPort/credential-offer"
@@ -95,28 +121,37 @@ class VciWalletConformanceAdapter(
         this.httpClient = client
 
         println("[VCI Adapter] Starting on port $adapterPort")
-        println("[VCI Adapter] Wallet API: $walletApiUrl")
 
         // Setup wallet with static key if not provided
         if (walletId == null) {
             walletId = setupTestWallet(client)
         }
 
-        println("[VCI Adapter] Wallet ID: $walletId")
-        println("[VCI Adapter] Credential Offer: ${getCredentialOfferEndpoint()}")
-        println("[VCI Adapter] Redirect URI: ${getRedirectUri()}")
-
-        server = embeddedServer(CIO, port = adapterPort, host = "0.0.0.0") {
-            routing {
-                get("/health") {
-                    call.respondText("VCI Wallet Conformance Adapter is running")
-                }
-
-                post("/credential-offer") { handleCredentialOfferApi(call) }
-                get("/callback") { handleAuthCallback(call) }
-                post(WALLET_INSTANCE_ATTESTATION_PATH) { handleWalletInstanceAttestation(call) }
+        try {
+            // A tunnel to the suite listener can itself originate on loopback. Keep the
+            // private routes off that listener regardless of source address or headers.
+            if (issuanceSessions != null || attestationAuthority != null) {
+                controlServer = embeddedServer(CIO, port = controlPort, host = ConformanceConfig.VCI_WALLET_CONTROL_HOST) {
+                    routing {
+                        post(ConformanceConfig.VCI_WALLET_SESSION_PATH) { handleIssuanceSession(call) }
+                        post(WALLET_INSTANCE_ATTESTATION_PATH) { handleWalletInstanceAttestation(call) }
+                    }
+                }.start(wait = false)
             }
-        }.start(wait = false)
+
+            server = embeddedServer(CIO, port = adapterPort, host = "0.0.0.0") {
+                routing {
+                    get("/health") {
+                        call.respondText("VCI Wallet Conformance Adapter is running")
+                    }
+                    post("/credential-offer") { handleCredentialOfferApi(call) }
+                    get("/callback") { handleAuthCallback(call) }
+                }
+            }.start(wait = false)
+        } catch (failure: Throwable) {
+            stop()
+            throw failure
+        }
 
         println("[VCI Adapter] Started successfully")
     }
@@ -124,10 +159,14 @@ class VciWalletConformanceAdapter(
     /** Stop the adapter server */
     fun stop() {
         println("[VCI Adapter] Stopping...")
-        server?.stop(1000, 2000)
-        server = null
+        try {
+            server?.stop(1000, 2000)
+        } finally {
+            server = null
+            controlServer?.stop(1000, 2000)
+            controlServer = null
+        }
         httpClient = null
-        authorizationCodesByState.clear()
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -143,10 +182,18 @@ class VciWalletConformanceAdapter(
             return
         }
 
+        val requestBatch = call.request.queryParameters["batch"]?.toBooleanStrictOrNull()
+            ?: batchHolderKeyIds.isNotEmpty()
+        val detailed = requestBatch || executionMode == ConformanceExecutionMode.FULL_PLAN ||
+            call.request.queryParameters["deferred"]?.toBooleanStrictOrNull() == true
+
         try {
             println("[VCI Adapter] Received credential offer")
 
-            // Extract offer from query params or body
+            // A probe may carry no offer. Never choose between multiple offers.
+            if (!call.request.queryParameters.hasSingleSource("credential_offer", "credential_offer_uri", optional = true)) {
+                return call.respond(HttpStatusCode.BadRequest, "Ambiguous or empty credential offer")
+            }
             val offer = extractOffer(call)
             if (offer == null) {
                 println("[VCI Adapter] No offer provided - availability check")
@@ -154,73 +201,172 @@ class VciWalletConformanceAdapter(
                 return
             }
 
-            // Parse JSON offer to determine grant type
             val offerJson = parseOfferJson(offer)
-            if (offerJson == null) {
-                // URI format - try direct claim
-                val result = claimCredentialPreAuth(client, offer)
-                call.respond(HttpStatusCode.OK, "Processed: ${result.message}")
-                return
+            val grants = offerJson?.get("grants")?.jsonObject
+            val result = when {
+                // A reference does not expose its grants until resolved.
+                offerJson == null ->
+                    if (call.request.queryParameters["grant_type"] == "authorization_code")
+                        claimCredentialAuthCode(client, offer, requestBatch, detailed)
+                    else claimCredentialPreAuth(client, offer, requestBatch, detailed)
+                grants?.containsKey(PRE_AUTHORIZED_CODE_GRANT) == true ->
+                    claimCredentialPreAuth(client, offer, requestBatch, detailed)
+                grants?.containsKey("authorization_code") == true ->
+                    claimCredentialAuthCode(client, offer, requestBatch, detailed)
+                else -> ClaimResult.Failed("No supported grant type in offer")
             }
-
-            // Determine grant type and route accordingly
-            val grants = offerJson["grants"]?.jsonObject
-            val hasPreAuthCode = grants?.containsKey(PRE_AUTHORIZED_CODE_GRANT) == true
-            val hasAuthCode = grants?.containsKey("authorization_code") == true
-
-            println("[VCI Adapter] Grants - preAuth: $hasPreAuthCode, authCode: $hasAuthCode")
-
-            when {
-                hasPreAuthCode -> {
-                    val result = claimCredentialPreAuth(client, offer)
-                    call.respond(HttpStatusCode.OK, "Pre-auth claim: ${result.message}")
-                }
-
-                hasAuthCode -> {
-                    val result = claimCredentialAuthCode(client, offer)
-                    call.respond(HttpStatusCode.OK, "Auth-code claim: ${result.message}")
-                }
-
-                else -> {
-                    call.respond(HttpStatusCode.BadRequest, "No supported grant type in offer")
-                }
+            when (result) {
+                is ClaimResult.Failed -> call.respondText(result.message, status = HttpStatusCode.BadRequest)
+                is ClaimResult.Stored -> call.respondReceipt(storageReceipt(call.invocationId(), result.ids, requestBatch))
             }
-
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            println("[VCI Adapter] ERROR: ${e.message}")
-            e.printStackTrace()
-            call.respond(HttpStatusCode.InternalServerError, "Error: ${e.message}")
+            println("[VCI Adapter] Offer processing failed: ${e::class.simpleName}")
+            call.respondText("Offer processing failed", status = HttpStatusCode.InternalServerError)
         }
     }
 
-    /**
-     * Redirect target of the authorization request.
-     *
-     * Only records the code against its `state`; the exchange itself is Wallet2's job via
-     * `POST /credentials/receive/authorized`. Nothing renders a page here because no human is
-     * involved - the caller that GET the authorization URL is the one following this redirect.
-     */
-    private suspend fun handleAuthCallback(call: ApplicationCall) {
-        val code = call.request.queryParameters["code"]
-        val state = call.request.queryParameters["state"]
-        val error = call.request.queryParameters["error"]
-
-        println("[VCI Adapter] Auth callback - code: ${code?.take(12)}…, state: $state, error: $error")
-
-        when {
-            error != null -> {
-                val description = call.request.queryParameters["error_description"]
-                call.respondText("Authorization error: $error - $description", status = HttpStatusCode.BadRequest)
+    /** Drive either VCI flow through the retained SDK used by native wallets. */
+    private suspend fun handleIssuanceSession(call: ApplicationCall) {
+        // An issuer-initiated session carries only its offer. If that parameter
+        // disappears in transit, there is no issuer field to fall back to.
+        val parameters = call.request.queryParameters
+        if (!parameters.hasSingleSource("credential_issuer", "offer_url")) {
+            return call.respond(HttpStatusCode.BadRequest, "Expected exactly one VCI initiation source")
+        }
+        val service = issuanceSessions?.invoke(requireNotNull(walletId))
+        if (service == null) {
+            call.respond(HttpStatusCode.ServiceUnavailable, "Wallet SDK session driver is not configured")
+            return
+        }
+        val client = requireNotNull(httpClient)
+        val format = when (val selected = parameters["format"]) {
+            "sd_jwt_vc" -> "dc+sd-jwt"
+            "mdoc" -> "mso_mdoc"
+            else -> selected
+        }
+        var stage = "prepare request"
+        try {
+            val offerUrl = parameters["offer_url"]
+            val request = if (offerUrl != null) {
+                // The suite targets our HTTP adapter; native SDK sessions accept the
+                // actual inline offer or an openid-credential-offer deep link.
+                val parsed = CredentialOfferParser.parseFromQueryParams(offerUrl)
+                val inline = parsed.credentialOffer?.let { Json.encodeToJsonElement(it).jsonObject }
+                val reference = parsed.credentialOfferUri?.let {
+                    Url("openid-credential-offer://?" + Parameters.build {
+                        append("credential_offer_uri", it)
+                    }.formUrlEncode())
+                }
+                WalletIssuanceSessionRequest(offerJson = inline, offerUrl = reference, keyId = testKeyId,
+                    clientId = CLIENT_ID, redirectUri = Url(getRedirectUri()))
+            } else {
+                val issuer = requireNotNull(parameters["credential_issuer"])
+                val metadata = IssuerMetadataResolver(client).resolveCredentialIssuerMetadata(issuer).metadata
+                val configuration = metadata.credentialConfigurationsSupported.entries.firstOrNull { (_, value) ->
+                    value.format.value == format
+                }?.key ?: error("Issuer offers no configuration for requested format")
+                WalletIssuanceSessionRequest(credentialIssuer = issuer, credentialConfigurationIds = listOf(configuration),
+                    keyId = testKeyId, clientId = CLIENT_ID, redirectUri = Url(getRedirectUri()))
             }
+            stage = "resolve offer"
+            val session = service.start(request)
+            try {
+                stage = "begin authorization"
+                val batch = call.request.queryParameters["batch"]?.toBooleanStrictOrNull() == true
+                require(!batch || batchHolderKeyIds.size == 2) { "Batch requires two configured holder keys" }
+                val selections = if (batch) session.offer.credentials.map { credential ->
+                    WalletCredentialSelection(credential.configurationId,
+                        holderBindings = batchHolderKeyIds.map { CredentialHolderBinding(keyId = it) })
+                } else null
+                val authorization = service.beginAuthorization(session.id, selections)
+                stage = "follow authorization"
+                val callback = followAuthorizationRedirect(client, authorization.url)
+                stage = "continue authorization"
+                val initial = service.continueAuthorization(WalletIssuanceAuthorizationCallback(session.id, callback.toString()))
+                stage = "finish issuance"
+                require(initial.sessionId == session.id)
+                val outcome = completeSessionIssuance(initial, deferredTimeoutMillis) { id -> service.resumeDeferred(id) }
+                val requestedCount = if (batch) batchHolderKeyIds.size * session.offer.credentials.size else 1
+                call.respondReceipt(sessionReceipt(call.invocationId(), outcome, requestedCount, batch))
+            } finally {
+                service.cancel(session.id)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The suite decides whether rejection was expected. Do not turn SDK rejection into success.
+            println("[VCI Adapter] SDK failure during $stage: ${e::class.simpleName}")
+            call.respondReceipt(VciWalletReceipt.fromFailure(call.invocationId(), e))
+        }
+    }
 
-            code == null || state == null ->
-                call.respondText("Missing code or state", status = HttpStatusCode.BadRequest)
+    internal suspend fun sessionReceipt(
+        invocationId: String,
+        outcome: WalletIssuanceOutcome?,
+        requestedCount: Int,
+        batch: Boolean,
+    ): VciWalletReceipt? {
+        val receipt = VciWalletReceipt.from(invocationId, outcome, requestedCount)
+        return if (receipt is VciWalletReceipt.Stored && outcome is WalletIssuanceOutcome.Stored)
+            storageReceipt(invocationId, outcome.credentialIds.toSet(), batch)
+        else receipt
+    }
 
-            else -> {
-                authorizationCodesByState[state] = code
-                call.respondText("Authorization code received")
+    private suspend fun storageReceipt(invocationId: String, ids: Set<String>, batch: Boolean): VciWalletReceipt {
+        if (!batch || executionMode != ConformanceExecutionMode.FULL_PLAN) return VciWalletReceipt.Stored(invocationId, ids.size)
+        if (batchVerifier?.verify(ids, batchHolderKeyIds) != true) return VciWalletReceipt.UnverifiedBatch(invocationId)
+        return VciWalletReceipt.Stored(invocationId, ids.size, batchVerified = true)
+    }
+
+    // A public readiness probe has no invocation. Only echo the runner's opaque UUID.
+    private fun ApplicationCall.invocationId(): String =
+        request.headers.getAll(INVOCATION_HEADER)?.singleOrNull()
+            ?.takeIf { it.matches(Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")) }.orEmpty()
+
+    private suspend fun ApplicationCall.respondReceipt(receipt: VciWalletReceipt?) {
+        if (receipt == null) return respondText("Issuance failed", status = HttpStatusCode.InternalServerError)
+        val status = when (receipt) {
+            is VciWalletReceipt.Stored -> HttpStatusCode.OK
+            is VciWalletReceipt.Rejected -> HttpStatusCode.BadRequest
+            is VciWalletReceipt.UnverifiedBatch -> HttpStatusCode.InternalServerError
+        }
+        respondText(Json.encodeToString(receipt), ContentType.Application.Json, status)
+    }
+
+    /** Keep the raw callback intact and never follow a code to another server or path. */
+    private suspend fun followAuthorizationRedirect(client: HttpClient, authorizationUrl: String): URI {
+        val start = URI(authorizationUrl)
+        var current = start
+        client.config { followRedirects = false }.use { browser ->
+            repeat(MAX_AUTHORIZATION_REDIRECTS) {
+                val response = browser.get(current.toString())
+                require(response.status.value in setOf(301, 302, 303, 307, 308))
+                val location = response.headers.getAll(HttpHeaders.Location)?.singleOrNull()
+                    ?: error("Expected one authorization redirect")
+                val target = resolveAuthorizationRedirect(current.toString(), location)
+                if (target.toString().substringBefore('?') == getRedirectUri()) return target
+
+                // Only same-origin browser steps may precede the registered callback.
+                require(target.scheme == start.scheme && target.rawAuthority == start.rawAuthority)
+                require(target.rawFragment == null && Url(target.toString()).parameters.names().none {
+                    it in setOf("code", "iss", "error", "error_description", "error_uri")
+                })
+                current = target
             }
         }
+        error("Authorization exceeded redirect budget")
+    }
+
+    /** A public browser visit acknowledges delivery only. The driver validates its own redirect. */
+    private suspend fun handleAuthCallback(call: ApplicationCall) {
+        println("[VCI Adapter] Auth callback received")
+        val parameters = call.request.queryParameters
+        if ("error" in parameters || listOf("code", "state").any { parameters.getAll(it)?.singleOrNull().isNullOrBlank() }) {
+            return call.respondText("Invalid authorization callback", status = HttpStatusCode.BadRequest)
+        }
+        call.respondText("Authorization code received")
     }
 
     /**
@@ -259,19 +405,13 @@ class VciWalletConformanceAdapter(
     // ─────────────────────────────────────────────────────────────────────────────
 
     /**
-     * Completes the authorization-code grant by delegating every protocol step to Wallet2.
-     *
-     * The adapter drives only the browser leg the suite expects a user to perform: it asks the wallet
-     * for an authorization URL, GETs it so the authorization server's redirect lands on
-     * [handleAuthCallback], then hands the captured code back. Discovery, PKCE, the token exchange,
-     * proof of possession and credential storage all happen inside the wallet - mirroring how the
-     * pre-authorized grant delegates to `POST /credentials/receive`.
-     *
-     * This replaces per-field orchestration in the adapter that had drifted out of sync with the
-     * wallet's DTOs (it read `tokenEndpoint`/`cNonce` fields that no longer exist and omitted
-     * required ones), and which therefore never completed a single flow.
+     * The stateless REST endpoints accept a code alone. Bind the browser response to this
+     * invocation's authorization request using the same parser as WalletIssuanceSessionService.
      */
-    private suspend fun claimCredentialAuthCode(client: HttpClient, offer: String): ClaimResult {
+    private suspend fun claimCredentialAuthCode(
+        client: HttpClient, offer: String, requestBatch: Boolean, detailed: Boolean,
+    ): ClaimResult {
+        if (requestBatch && batchHolderKeyIds.size != 2) return ClaimResult.Failed("Batch requires two configured holder keys")
         val offerSource = buildOfferSource(offer)
 
         // 1. Endpoints the wallet needs back on the final call; authorization-url does not return them.
@@ -280,17 +420,32 @@ class VciWalletConformanceAdapter(
             setBody(offerSource.toString())
         }
         if (!resolveResponse.status.isSuccess()) {
-            return ClaimResult(false, "resolve-offer ${resolveResponse.status}: ${resolveResponse.bodyAsText()}")
+            return ClaimResult.Failed("resolve-offer HTTP ${resolveResponse.status.value}")
         }
         val resolved = Json.parseToJsonElement(resolveResponse.bodyAsText()).jsonObject
-        val credentialIssuer = resolved["credentialIssuer"]?.jsonPrimitive?.content
-            ?: return ClaimResult(false, "resolve-offer returned no credentialIssuer")
-        val credentialEndpoint = resolved["credentialEndpoint"]?.jsonPrimitive?.content
-            ?: return ClaimResult(false, "resolve-offer returned no credentialEndpoint")
+        val credentialIssuer = resolved.nonBlankString("credentialIssuer")
+            ?: return ClaimResult.Failed("resolve-offer returned no credentialIssuer")
+        val credentialEndpoint = resolved.nonBlankString("credentialEndpoint")
+            ?: return ClaimResult.Failed("resolve-offer returned no credentialEndpoint")
         val nonceEndpoint = resolved["nonceEndpoint"]?.jsonPrimitive?.contentOrNull
 
+        // The REST summary omits the AS issuer and its iss policy. Use Wallet2's discovery
+        // and server selection before PAR, including when a separate AS is declared.
+        val server = try {
+            val resolver = IssuerMetadataResolver(client)
+            val issuer = resolver.resolveCredentialIssuerMetadata(credentialIssuer).metadata
+            require(issuer.credentialEndpoint == credentialEndpoint)
+            resolver.resolveAuthorizationServerMetadataWithFallback(issuer).also {
+                require(it.tokenEndpoint != null && it.tokenEndpoint == resolved.nonBlankString("tokenEndpoint"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return ClaimResult.Failed("Cannot verify authorization server metadata")
+        }
+
         // 2. Authorization URL, PKCE verifier and state.
-        val batchSuffix = if (batchHolderKeyIds.isEmpty()) "" else "/batch"
+        val batchSuffix = if (requestBatch) "/batch" else ""
         // The released scope endpoint authorizes one configuration; the batch receive endpoint
         // then requests its explicit holder copies under that same authorization.
         val authorizationSuffix = if (useScope) "" else batchSuffix
@@ -307,28 +462,47 @@ class VciWalletConformanceAdapter(
             )
         }
         if (!authUrlResponse.status.isSuccess()) {
-            return ClaimResult(false, "authorization-url ${authUrlResponse.status}: ${authUrlResponse.bodyAsText()}")
+            return ClaimResult.Failed("authorization-url HTTP ${authUrlResponse.status.value}")
         }
         val authorization = Json.parseToJsonElement(authUrlResponse.bodyAsText()).jsonObject
-        val authorizationUrl = authorization["authorizationUrl"]?.jsonPrimitive?.content
-            ?: return ClaimResult(false, "authorization-url returned no authorizationUrl")
-        val state = authorization["state"]?.jsonPrimitive?.content
-            ?: return ClaimResult(false, "authorization-url returned no state")
+        val authorizationUrl = authorization.nonBlankString("authorizationUrl")
+            ?: return ClaimResult.Failed("authorization-url returned no authorizationUrl")
+        val state = authorization.nonBlankString("state")
+            ?: return ClaimResult.Failed("authorization-url returned no state")
+        if (authorization.nonBlankString("credentialIssuerBaseUrl") != credentialIssuer ||
+            authorizationUrl.substringBefore('?') != server.authorizationEndpoint?.substringBefore('?')) {
+            return ClaimResult.Failed("Authorization request does not match the resolved issuer")
+        }
         val codeVerifier = authorization["codeVerifier"]?.jsonPrimitive?.contentOrNull
-        val configurationIds = if (batchHolderKeyIds.isEmpty() || useScope) {
+        val configurationIds = if (!requestBatch || useScope) {
             listOf(authorization["credentialConfigurationId"]?.jsonPrimitive?.content
-                ?: return ClaimResult(false, "authorization-url returned no credentialConfigurationId"))
+                ?: return ClaimResult.Failed("authorization-url returned no credentialConfigurationId"))
         } else authorization.getValue("credentialConfigurationIds").jsonArray.map { it.jsonPrimitive.content }
 
-        // 3. The browser leg, followed by hand. Ktor's HttpRedirect refuses to follow an HTTPS ->
-        // HTTP downgrade, and the authorization server is HTTPS while this adapter's redirect URI is
-        // plain HTTP on loopback, so an automatic follow silently stops at the 303.
+        // 3. Validate before any redemption or polling, including the batch path.
         println("[VCI Adapter] Following authorization request")
-        val code = followAuthorization(client, authorizationUrl).getOrElse { return ClaimResult(false, it.message ?: "authorization failed") }
+        val code = try {
+            val callback = followAuthorizationRedirect(client, authorizationUrl)
+            val parsed = AuthorizationResponseParser.parseAuthorizationResponse(
+                redirectUri = callback.authorizationResponseUri(),
+                expectedState = state,
+                expectedRedirectUri = getRedirectUri(),
+                expectedIssuer = server.issuer,
+                requireIssuer = server.authorizationResponseIssParameterSupported == true,
+            )
+            require(parsed.code.isNotBlank() && parsed.code.all { it in ' '..'~' })
+            parsed.code
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return ClaimResult.Failed("Invalid authorization callback")
+        }
 
         // 4. Everything after the redirect is the wallet's job.
-        val url = "$walletApiUrl/wallet/$walletId/credentials/receive/authorized$batchSuffix"
-        println("[VCI Adapter] POST $url")
+        // The released single result has only issuer transaction IDs. The detailed endpoint
+        // accepts the same single selection and returns the wallet's own continuation ID.
+        val receiveSuffix = if (detailed) "/batch" else ""
+        val url = "$walletApiUrl/wallet/$walletId/credentials/receive/authorized$receiveSuffix"
         val response = client.post(url) {
             contentType(ContentType.Application.Json)
             setBody(
@@ -337,8 +511,8 @@ class VciWalletConformanceAdapter(
                     codeVerifier?.let { put("codeVerifier", it) }
                     put("credentialIssuer", credentialIssuer)
                     put("credentialEndpoint", credentialEndpoint)
-                    if (batchHolderKeyIds.isEmpty()) put("credentialConfigurationId", configurationIds.single())
-                    else put("credentials", batchSelections(configurationIds))
+                    if (detailed) put("credentials", selections(configurationIds, requestBatch))
+                    else put("credentialConfigurationId", configurationIds.single())
                     nonceEndpoint?.let { put("nonceEndpoint", it) }
                     put("clientId", CLIENT_ID)
                     put("redirectUri", getRedirectUri())
@@ -352,95 +526,146 @@ class VciWalletConformanceAdapter(
                 }.toString()
             )
         }
-        val body = response.bodyAsText()
-        return if (response.status.isSuccess()) {
-            ClaimResult(true, body)
-        } else {
-            ClaimResult(false, "Status ${response.status}: $body")
-        }
+        return finishIssuance(client, response, detailed,
+            if (requestBatch) batchHolderKeyIds.size * configurationIds.size else 1)
     }
+
+    private fun JsonObject.nonBlankString(field: String): String? =
+        (get(field) as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }?.content
 
     /**
-     * Walks the authorization server's redirect chain until it lands on [getRedirectUri], returning
-     * the authorization code from that final query.
-     *
-     * Done by hand rather than by letting the HTTP client follow: the authorization server is HTTPS
-     * and this adapter's redirect URI is plain HTTP on loopback, and Ktor's `HttpRedirect` refuses
-     * HTTPS -> HTTP downgrades, so an automatic follow stops at the redirect without reporting why.
-     *
-     * A chain longer than [MAX_AUTHORIZATION_REDIRECTS] means the server wants interaction this
-     * adapter cannot supply, which is reported rather than looped on.
+     * The SDK parser treats extensions as registered redirect parameters. After matching
+     * the exact raw target, ignore unrelated CI extensions only. Check the original fields
+     * before URL parsing can drop a valueless parameter or merge duplicate encoded names.
      */
-    private suspend fun followAuthorization(client: HttpClient, authorizationUrl: String): Result<String> {
-        var current = authorizationUrl
-
-        repeat(MAX_AUTHORIZATION_REDIRECTS) {
-            val response = client.get(current)
-            val location = response.headers[HttpHeaders.Location]
-                ?: return Result.failure(
-                    IllegalStateException(
-                        "authorization endpoint answered ${response.status} without a Location: " +
-                                response.bodyAsText().take(300),
-                    )
-                )
-
-            val target = URLBuilder(current).apply { takeFrom(location) }.build()
-            if ("${target.protocol.name}://${target.host}:${target.port}${target.encodedPath}" == getRedirectUri()) {
-                target.parameters["error"]?.let { error ->
-                    return Result.failure(
-                        IllegalStateException(
-                            "authorization failed: $error ${target.parameters["error_description"].orEmpty()}",
-                        )
-                    )
-                }
-                return target.parameters["code"]
-                    ?.let { Result.success(it) }
-                    ?: Result.failure(IllegalStateException("redirect to $location carried no code"))
+    private fun URI.authorizationResponseUri(): String {
+        require(rawFragment == null)
+        val seen = mutableSetOf<String>()
+        val fields = requireNotNull(rawQuery).split('&')
+        val response = fields.filter { field ->
+            require(field.indexOf('=') > 0)
+            val name = field.substringBefore('=').decodeURLQueryComponent()
+            require(seen.add(name))
+            when (name) {
+                "code", "state", "iss", "error" -> true
+                "error_description", "error_uri" -> error("Authorization error")
+                else -> executionMode != ConformanceExecutionMode.CI
             }
-
-            println("[VCI Adapter] Authorization redirect -> $location")
-            current = target.toString()
         }
-
-        return Result.failure(
-            IllegalStateException(
-                "authorization did not reach ${getRedirectUri()} within $MAX_AUTHORIZATION_REDIRECTS redirects",
-            )
-        )
+        return if (response.size == fields.size) toString()
+        else toString().substringBefore('?') + "?" + response.joinToString("&")
     }
 
-    private suspend fun claimCredentialPreAuth(client: HttpClient, offer: String): ClaimResult {
+    private suspend fun claimCredentialPreAuth(
+        client: HttpClient, offer: String, requestBatch: Boolean, detailed: Boolean,
+    ): ClaimResult {
+        if (requestBatch && batchHolderKeyIds.size != 2) return ClaimResult.Failed("Batch requires two configured holder keys")
         return try {
             val url = "$walletApiUrl/wallet/$walletId/credentials/receive"
-            println("[VCI Adapter] POST $url")
 
-            val selections = if (batchHolderKeyIds.isEmpty()) null else {
+            val configurationIds = if (!detailed) emptyList() else {
                 val resolved = client.post("$walletApiUrl/wallet/$walletId/credentials/receive/resolve-offer") {
                     contentType(ContentType.Application.Json)
                     setBody(buildOfferSource(offer).toString())
                 }
-                check(resolved.status.isSuccess()) { "resolve-offer ${resolved.status}: ${resolved.bodyAsText()}" }
-                batchSelections(Json.parseToJsonElement(resolved.bodyAsText()).jsonObject
-                    .getValue("credentialConfigurationIds").jsonArray.map { it.jsonPrimitive.content })
+                check(resolved.status.isSuccess()) { "resolve-offer HTTP ${resolved.status.value}" }
+                Json.parseToJsonElement(resolved.bodyAsText()).jsonObject
+                    .getValue("credentialConfigurationIds").jsonArray.map { it.jsonPrimitive.content }
             }
             val requestBody = buildJsonObject {
                 buildOfferRequest(offer).entries.forEach { (key, value) -> put(key, value) }
-                selections?.let { put("credentials", it) }
+                if (detailed) put("credentials", selections(configurationIds, requestBatch))
             }
             val response = client.post(url) {
                 contentType(ContentType.Application.Json)
                 setBody(requestBody.toString())
             }
 
-            val body = response.bodyAsText()
-            if (response.status.isSuccess()) {
-                ClaimResult(true, body)
-            } else {
-                ClaimResult(false, "Status ${response.status}: $body")
-            }
+            finishIssuance(client, response, detailed,
+                if (requestBatch) batchHolderKeyIds.size * configurationIds.size else configurationIds.size.coerceAtLeast(1))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            ClaimResult(false, "Exception: ${e.message}")
+            ClaimResult.Failed("Credential receipt failed")
         }
+    }
+
+    // CredentialTargetExecutor uses each initial REST handle as its session ID. A successor
+    // can change its handle and polling interval, but must still belong to that session.
+    private data class PendingCredential(val sessionId: String, val intervalSeconds: Long)
+
+    /** A released 409 carries detailed pending work. A 207 always means the wallet stopped on a failure. */
+    private suspend fun finishIssuance(
+        client: HttpClient,
+        response: HttpResponse,
+        detailed: Boolean,
+        requestedCount: Int,
+    ): ClaimResult {
+        val conflict = response.status == HttpStatusCode.Conflict
+        if (!conflict && response.status != HttpStatusCode.OK) {
+            return ClaimResult.Failed("Issuance HTTP ${response.status.value}")
+        }
+        val body = response.bodyAsText()
+        val pending = linkedMapOf<String, PendingCredential>()
+        val ids = if (detailed || conflict) {
+            val result = Json.decodeFromString<ReceiveCredentialsResult>(body)
+            if (result.failure != null || result.storageOutcome != null || conflict && result.deferredCredentials.isEmpty()) {
+                return ClaimResult.Failed("Incomplete issuance")
+            }
+            for (target in result.deferredCredentials) {
+                val id = target.deferredCredentialId
+                if (id.isNullOrBlank() || id in pending) return ClaimResult.Failed("Missing or duplicate wallet continuation")
+                pending[id] = PendingCredential(id, target.intervalSeconds)
+            }
+            result.credentialIds
+        } else {
+            val result = Json.decodeFromString<ReceiveCredentialResult>(body)
+            if (result.deferredTransactionIds.isNotEmpty()) return ClaimResult.Failed("Missing wallet continuation")
+            result.credentialIds
+        }
+        val stored = ids.toMutableSet()
+        fun completed(): ClaimResult = when {
+            stored.isEmpty() -> ClaimResult.Failed("No credentials were stored")
+            stored.any(String::isBlank) || requestedCount < 1 || stored.size < requestedCount ->
+                ClaimResult.Failed("Invalid stored credential count")
+            else -> ClaimResult.Stored(stored)
+        }
+        if (pending.isEmpty()) return completed()
+        return withTimeoutOrNull(deferredTimeoutMillis) {
+            while (pending.isNotEmpty()) {
+                val (id, handle) = pending.entries.first()
+                val seconds = handle.intervalSeconds
+                require(seconds >= 0) { "Invalid deferred polling interval" }
+                delay(Math.multiplyExact(seconds, 1_000L))
+                val resumed = client.post("$walletApiUrl/wallet/$walletId/credentials/receive/deferred") {
+                    url { appendPathSegments(id, encodeSlash = true) }
+                }
+                if (resumed.status != HttpStatusCode.OK) return@withTimeoutOrNull ClaimResult.Failed("Deferred resume failed")
+                val outcome = Json.decodeFromString<WalletIssuanceOutcome>(resumed.bodyAsText())
+                if (outcome.sessionId != handle.sessionId) return@withTimeoutOrNull ClaimResult.Failed("Unrelated deferred issuance")
+                pending.remove(id)
+                when (outcome) {
+                    is WalletIssuanceOutcome.Stored -> {
+                        if (outcome.credentialIds.isEmpty()) {
+                            return@withTimeoutOrNull ClaimResult.Failed("No credentials were stored by deferred issuance")
+                        }
+                        stored.addAll(outcome.credentialIds)
+                    }
+                    is WalletIssuanceOutcome.Deferred -> {
+                        require(outcome.credentials.isNotEmpty())
+                        stored.addAll(outcome.storedCredentialIds)
+                        for (next in outcome.credentials) {
+                            if (next.id.isBlank() || next.id in pending) {
+                                return@withTimeoutOrNull ClaimResult.Failed("Missing or duplicate wallet continuation")
+                            }
+                            pending[next.id] = handle.copy(intervalSeconds = next.intervalSeconds ?: handle.intervalSeconds)
+                        }
+                    }
+                    else -> return@withTimeoutOrNull ClaimResult.Failed("Deferred issuance did not store credentials")
+                }
+            }
+            completed()
+        } ?: ClaimResult.Failed("Deferred issuance exceeded polling budget")
     }
 
     // ─────────────────────────────────────────────────────────────────────────────
@@ -463,7 +688,7 @@ class VciWalletConformanceAdapter(
             val infoResponse = client.get("$walletApiUrl/wallet/$id")
             val info = Json.parseToJsonElement(infoResponse.bodyAsText()).jsonObject
             if (info["hasStaticKey"]?.jsonPrimitive?.booleanOrNull == true) {
-                println("[VCI Adapter] Using existing wallet: $id")
+                println("[VCI Adapter] Using existing wallet")
                 return id
             }
         }
@@ -492,9 +717,9 @@ class VciWalletConformanceAdapter(
         }
         val createResult = Json.parseToJsonElement(createResponse.bodyAsText()).jsonObject
         val newWalletId = createResult["walletId"]?.jsonPrimitive?.content
-            ?: throw IllegalStateException("Failed to create wallet: ${createResponse.bodyAsText()}")
+            ?: throw IllegalStateException("Failed to create wallet (HTTP ${createResponse.status.value})")
 
-        println("[VCI Adapter] Created wallet: $newWalletId")
+        println("[VCI Adapter] Created wallet")
 
         // Generate the signing key and a DID. "backend" is the sealed-class discriminator of
         // TypedKeyGenerationRequest - without it the wallet answers 400 and, since these responses
@@ -504,7 +729,7 @@ class VciWalletConformanceAdapter(
             setBody("""{"backend": "jwk", "keyType": "secp256r1"}""")
         }
         check(keyResponse.status.isSuccess()) {
-            "Failed to generate wallet key: ${keyResponse.status} ${keyResponse.bodyAsText()}"
+            "Failed to generate wallet key (HTTP ${keyResponse.status.value})"
         }
 
         val didResponse = client.post("$walletApiUrl/wallet/$newWalletId/dids/create") {
@@ -512,7 +737,7 @@ class VciWalletConformanceAdapter(
             setBody("""{"method": "key"}""")
         }
         check(didResponse.status.isSuccess()) {
-            "Failed to create wallet DID: ${didResponse.status} ${didResponse.bodyAsText()}"
+            "Failed to create wallet DID (HTTP ${didResponse.status.value})"
         }
 
         return newWalletId
@@ -522,9 +747,19 @@ class VciWalletConformanceAdapter(
     // Helpers
     // ─────────────────────────────────────────────────────────────────────────────
 
+    private fun Parameters.hasSingleSource(first: String, second: String, optional: Boolean = false): Boolean {
+        val names = listOf(first, second).filter { contains(it) }
+        if (names.isEmpty()) return optional
+        return names.size == 1 && !getAll(names.single())?.singleOrNull().isNullOrBlank()
+    }
+
     private suspend fun extractOffer(call: ApplicationCall): String? {
         return call.request.queryParameters["credential_offer"]
-            ?: call.request.queryParameters["credential_offer_uri"]
+            ?: call.request.queryParameters["credential_offer_uri"]?.let { reference ->
+                "openid-credential-offer://?" + Parameters.build {
+                    append("credential_offer_uri", reference)
+                }.formUrlEncode()
+            }
             ?: call.receiveText().takeIf { it.isNotBlank() }
     }
 
@@ -545,16 +780,11 @@ class VciWalletConformanceAdapter(
         if (offerJsonObject != null) put("offerJson", offerJsonObject) else put("offerUrl", offer)
     }
 
-    private fun batchSelections(configurationIds: List<String>): JsonArray = buildJsonArray {
-        configurationIds.forEach { configurationId ->
-            add(buildJsonObject {
-                put("credentialConfigurationId", configurationId)
-                put("holderBindings", buildJsonArray {
-                    batchHolderKeyIds.forEach { keyId -> add(buildJsonObject { put("keyId", keyId) }) }
-                })
-            })
-        }
-    }
+    private fun selections(configurationIds: List<String>, batch: Boolean): JsonElement =
+        Json.encodeToJsonElement(configurationIds.map { id ->
+            if (batch) WalletCredentialSelection(id, holderBindings = batchHolderKeyIds.map { CredentialHolderBinding(keyId = it) })
+            else WalletCredentialSelection(id)
+        })
 
     private fun buildOfferRequest(offer: String, includeAuthParams: Boolean = false): JsonObject {
         val offerJsonObject = parseOfferJson(offer)
@@ -591,8 +821,10 @@ class VciWalletConformanceAdapter(
             ?.get("description")?.jsonPrimitive?.contentOrNull
             ?.let { TX_CODE_IN_DESCRIPTION.find(it)?.groupValues?.get(1) }
 
-    /** Outcome of delegating a grant to the wallet; [message] carries the wallet's own response body. */
-    private data class ClaimResult(val success: Boolean, val message: String)
+    private sealed interface ClaimResult {
+        class Stored(val ids: Set<String>) : ClaimResult
+        class Failed(val message: String) : ClaimResult
+    }
 
     private companion object {
         /** Client identifier the VCI wallet plans register with the conformance suite. */
@@ -615,5 +847,112 @@ class VciWalletConformanceAdapter(
 
         /** Matches the `<code>` the conformance suite embeds in its `tx_code` description. */
         val TX_CODE_IN_DESCRIPTION = Regex("<([^>]+)>")
+    }
+}
+
+/** Resolve one browser redirect without carrying parameters from the preceding request. */
+internal fun resolveAuthorizationRedirect(current: String, location: String): URI =
+    URI(current).resolve(location)
+
+/** Finish only this SDK transition's deferred handles, respecting each returned interval. */
+internal suspend fun completeSessionIssuance(
+    initial: WalletIssuanceOutcome,
+    timeoutMillis: Long,
+    resume: suspend (String) -> WalletIssuanceOutcome,
+): WalletIssuanceOutcome? {
+    if (initial !is WalletIssuanceOutcome.Deferred) return initial
+    if (initial.credentials.isEmpty()) return null
+    return withTimeoutOrNull(timeoutMillis) {
+        val pending = initial.credentials.associateBy { it.id }.toMutableMap()
+        val stored = initial.storedCredentialIds.toMutableSet()
+        while (pending.isNotEmpty()) {
+            val (id, credential) = pending.entries.first()
+            if (id.isBlank()) return@withTimeoutOrNull null
+            val interval = credential.intervalSeconds ?: 0L
+            require(interval >= 0) { "Invalid deferred polling interval" }
+            delay(Math.multiplyExact(interval, 1_000L))
+            val outcome = resume(id)
+            if (outcome.sessionId != initial.sessionId) return@withTimeoutOrNull null
+            when (outcome) {
+                is WalletIssuanceOutcome.Stored -> {
+                    if (outcome.credentialIds.isEmpty()) return@withTimeoutOrNull null
+                    stored.addAll(outcome.credentialIds)
+                    pending.remove(id)
+                }
+                is WalletIssuanceOutcome.Deferred -> {
+                    if (outcome.credentials.isEmpty()) return@withTimeoutOrNull null
+                    stored.addAll(outcome.storedCredentialIds)
+                    pending.remove(id)
+                    outcome.credentials.forEach { pending[it.id] = it }
+                }
+                else -> return@withTimeoutOrNull outcome
+            }
+        }
+        WalletIssuanceOutcome.Stored(initial.sessionId, stored.toList())
+    }
+}
+
+/** Both wallet drivers return only the action and the per-dispatch correlation ID. */
+@Serializable
+internal sealed interface VciWalletReceipt {
+    val invocationId: String
+
+    @Serializable
+    @SerialName("stored")
+    data class Stored(override val invocationId: String, val count: Int, val batchVerified: Boolean = false) : VciWalletReceipt
+
+    @Serializable
+    @SerialName("batch_binding_unverified")
+    data class UnverifiedBatch(override val invocationId: String) : VciWalletReceipt
+
+    @Serializable
+    @SerialName("rejected")
+    data class Rejected(override val invocationId: String, val code: WalletIssuanceErrorCode) : VciWalletReceipt
+
+    companion object {
+        fun fromFailure(invocationId: String, error: Exception): Rejected? = when (error) {
+            is AuthorizationServerIssuerMismatchException -> Rejected(invocationId, WalletIssuanceErrorCode.ISSUER_METADATA)
+            else -> null
+        }
+
+        fun from(invocationId: String, outcome: WalletIssuanceOutcome?, requestedCount: Int = 1): VciWalletReceipt? =
+            when (outcome) {
+                is WalletIssuanceOutcome.Stored -> {
+                    val count = outcome.credentialIds.toSet().size
+                    Stored(invocationId, count).takeIf {
+                        requestedCount > 0 && count >= requestedCount && outcome.credentialIds.none(String::isBlank)
+                    }
+                }
+                is WalletIssuanceOutcome.Failed -> Rejected(invocationId, outcome.error.code)
+                else -> null
+            }
+    }
+}
+
+/** Neither readiness nor a receipt from an earlier dispatch is a wallet action for this attempt. */
+internal suspend fun observedIssuanceOutcome(
+    response: HttpResponse,
+    invocationId: String,
+    batch: Boolean,
+    sdkSession: Boolean,
+    executionMode: ConformanceExecutionMode = ConformanceExecutionMode.current,
+): String {
+    val receipt = try {
+        Json.decodeFromString<VciWalletReceipt>(response.bodyAsText())
+    } catch (_: kotlinx.serialization.SerializationException) {
+        return "ERROR"
+    }
+    if (invocationId.isBlank() || receipt.invocationId != invocationId) return "ERROR"
+    return when (receipt) {
+        is VciWalletReceipt.Stored -> when {
+            response.status != HttpStatusCode.OK || receipt.count < (if (batch) 2 else 1) -> "ERROR"
+            batch && executionMode == ConformanceExecutionMode.FULL_PLAN &&
+                (!receipt.batchVerified || receipt.count != 2) -> "BATCH_BINDING_UNVERIFIED"
+            else -> "STORED"
+        }
+        is VciWalletReceipt.UnverifiedBatch -> if (batch && response.status == HttpStatusCode.InternalServerError)
+            "BATCH_BINDING_UNVERIFIED" else "ERROR"
+        is VciWalletReceipt.Rejected -> if (sdkSession && response.status == HttpStatusCode.BadRequest)
+            receipt.code.name else "ERROR"
     }
 }

@@ -1,5 +1,7 @@
 package id.walt.openid4vp.conformance.testplans.plans.vp.verifier
 
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
+
 import id.walt.crypto.keys.DirectSerializedKey
 import id.walt.crypto.utils.Base64Utils.decodeFromBase64
 import id.walt.openid4vp.clientidprefix.prefixes.X509Hash
@@ -10,6 +12,7 @@ import id.walt.openid4vp.conformance.testplans.runner.req.TestPlanConfiguration
 import id.walt.verifier2.data.CrossDeviceFlowSetup
 import id.walt.verifier2.data.GeneralFlowConfig
 import id.walt.verifier2.data.UrlConfig
+import id.walt.verifier2.data.Verification2Session.DefinedVerificationPolicies
 import id.walt.verifier2.data.Verification2Session.VerificationSessionRedirects
 import io.ktor.http.Url
 import kotlinx.serialization.json.Json
@@ -27,6 +30,7 @@ class Oid4vpVerifierVariantPlan(
     verifier2UrlPrefix: String,
     conformanceHost: String,
     conformancePort: Int,
+    executionMode: ConformanceExecutionMode = ConformanceExecutionMode.current,
 ) : TestPlan {
 
     val name: String get() = variant.id
@@ -106,7 +110,7 @@ class Oid4vpVerifierVariantPlan(
             """.trimIndent()
         ),
 
-        moduleOutcomes = moduleOutcomes(variant),
+        moduleOutcomes = moduleOutcomes(variant, executionMode),
 
         // url_query means the request travels complete in the URL rather than behind a request_uri.
         presentUsingFullRequestUrl = !variant.signedRequest,
@@ -114,6 +118,9 @@ class Oid4vpVerifierVariantPlan(
         verificationSessionSetup = CrossDeviceFlowSetup(
             core = GeneralFlowConfig(
                 dcqlQuery = Json.decodeFromString(dcqlQuery),
+                policies = if (executionMode == ConformanceExecutionMode.FULL_PLAN) {
+                    ConformanceVerifierPolicies.fullPlan(variant)
+                } else DefinedVerificationPolicies(),
 
                 signedRequest = variant.signedRequest,
                 encryptedResponse = variant.encryptedResponse,
@@ -186,7 +193,7 @@ class Oid4vpVerifierVariantPlan(
          * output instead of silently defaulting to a pass. Modules the suite does not include for a
          * given variant are simply never looked up.
          */
-        private fun moduleOutcomes(variant: VerifierVariant): Map<String, ExpectedVerifierOutcome> = buildMap {
+        internal fun moduleOutcomes(variant: VerifierVariant, mode: ConformanceExecutionMode): Map<String, ExpectedVerifierOutcome> = buildMap {
             // Positive modules: a valid presentation must be accepted.
             put("oid4vp-1final-verifier-happy-flow", ExpectedVerifierOutcome.ACCEPT)
             put("oid4vp-1final-verifier-minimal-cnf-jwk", ExpectedVerifierOutcome.ACCEPT)
@@ -195,16 +202,26 @@ class Oid4vpVerifierVariantPlan(
             put("oid4vp-1final-verifier-request-uri-method-post", ExpectedVerifierOutcome.ACCEPT_OR_SKIP)
 
             // Negative modules: the verifier must reject the presentation.
+            if (mode == ConformanceExecutionMode.FULL_PLAN) {
+                put("oid4vp-1final-verifier-present-credential-without-status", ExpectedVerifierOutcome.ACCEPT)
+                put(RevocationCheck.STATUS_LIST.module, ExpectedVerifierOutcome.REJECT)
+            }
             if (variant.isMdoc) {
-                put("oid4vp-1final-verifier-invalid-session-transcript", ExpectedVerifierOutcome.REJECT)
+                if (mode == ConformanceExecutionMode.FULL_PLAN) {
+                    put(RevocationCheck.IDENTIFIER_LIST.module, ExpectedVerifierOutcome.REJECT)
+                }
+                put(VerifierRejection.SESSION_TRANSCRIPT.module, ExpectedVerifierOutcome.REJECT)
             } else {
-                put("oid4vp-1final-verifier-invalid-kb-jwt-signature", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-invalid-credential-signature", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-invalid-sd-hash", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-invalid-kb-jwt-nonce", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-invalid-kb-jwt-aud", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-kb-jwt-iat-in-past", ExpectedVerifierOutcome.REJECT)
-                put("oid4vp-1final-verifier-kb-jwt-iat-in-future", ExpectedVerifierOutcome.REJECT)
+                if (mode == ConformanceExecutionMode.FULL_PLAN) {
+                    put(VerifierRejection.WRONG_VCT.module, ExpectedVerifierOutcome.REJECT)
+                }
+                put(VerifierRejection.KB_SIGNATURE.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.CREDENTIAL_SIGNATURE.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.SD_HASH.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.NONCE.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.AUDIENCE.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.IAT_PAST.module, ExpectedVerifierOutcome.REJECT)
+                put(VerifierRejection.IAT_FUTURE.module, ExpectedVerifierOutcome.REJECT)
             }
         }
     }

@@ -1,5 +1,8 @@
 package id.walt.openid4vp.conformance.testplans
 
+import id.walt.openid4vp.conformance.config.ConformanceExecutionMode
+import id.walt.openid4vp.conformance.testplans.http.failedPlan
+import id.walt.openid4vp.conformance.testplans.http.safeConformanceFailure
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import id.walt.openid4vp.conformance.testplans.plans.TestPlanResult
 import id.walt.openid4vp.conformance.testplans.plans.vp.verifier.Oid4vpVerifierVariantPlan
@@ -57,7 +60,9 @@ class VerifierConformanceTestRunner(
     private val testPlans: List<Oid4vpVerifierVariantPlan> by lazy {
         // Use ngrok URL as the verifier prefix - endpoint is /verification-session
         val verifier2UrlPrefix = "$verifierNgrokUrl/verification-session"
-        VerifierVariantMatrix.all().map {
+        VerifierVariantMatrix.all().filter {
+            ConformanceExecutionMode.current == ConformanceExecutionMode.CI || it.isHaip
+        }.map {
             Oid4vpVerifierVariantPlan(it, verifier2UrlPrefix, conformanceHost, conformancePort)
         }
     }
@@ -67,7 +72,7 @@ class VerifierConformanceTestRunner(
         val conformance = ConformanceInterface(conformanceHost, conformancePort)
         val conformanceVersion = conformance.getServerVersion()
         assertNotNull(conformanceVersion)
-        println("✅ Conformance server version $conformanceVersion available!")
+        println("✅ Conformance server available!")
 
         // 2. Check verifier is reachable via ngrok
         checkVerifierReachable()
@@ -82,15 +87,8 @@ class VerifierConformanceTestRunner(
             try {
                 TestPlanRunner(plan.config, http, conformanceHost, conformancePort, planName).test()
             } catch (e: Exception) {
-                println("❌ Test plan $planName failed with exception: ${e.message}")
-                listOf(
-                    TestPlanResult(
-                        testName = planName,
-                        conformanceTestId = "N/A",
-                        conformanceResult = "ERROR",
-                        errorMessage = e.message
-                    )
-                )
+                println("❌ Test plan $planName failed with exception: ${e.safeConformanceFailure()}")
+                listOf(e.failedPlan(planName))
             }
         }
     }
@@ -101,15 +99,15 @@ class VerifierConformanceTestRunner(
                 // Just check if the endpoint responds (404 is fine, means route exists)
             }
             if (response.status == HttpStatusCode.NotFound || response.status.isSuccess()) {
-                println("✅ Verifier reachable at $verifierNgrokUrl")
+                println("✅ Verifier reachable")
             } else {
-                println("⚠️ Verifier responded with ${response.status} - continuing anyway")
+                println("⚠️ Verifier responded with HTTP ${response.status.value} - continuing anyway")
             }
         } catch (e: Exception) {
             throw IllegalStateException(
-                "Cannot reach verifier at $verifierNgrokUrl. " +
+                "Cannot reach verifier. " +
                         "Ensure verifier-api2 is running and ngrok is forwarding to port 7003.\n" +
-                        "Error: ${e.message}"
+                        "Error: ${e.safeConformanceFailure()}"
             )
         }
     }

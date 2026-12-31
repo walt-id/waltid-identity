@@ -3,6 +3,7 @@ package id.walt.openid4vp.conformance
 import id.walt.openid4vp.conformance.config.ConformanceConfig
 import id.walt.openid4vp.conformance.report.ConformanceReportWriter
 import id.walt.openid4vp.conformance.testplans.VerifierConformanceTestRunner
+import id.walt.openid4vp.conformance.testplans.consoleId
 import id.walt.openid4vp.conformance.testplans.http.ConformanceInterface
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -59,8 +60,7 @@ open class VerifierConformanceTests {
             runCatching {
                 ConformanceInterface(conformanceHost, conformancePort).getServerVersion()
             }.onFailure {
-                println("Conformance suite not available at $conformanceHost:$conformancePort")
-                println("Error: $it")
+                println("Conformance suite unavailable: ${it::class.simpleName}")
             }
         }
 
@@ -76,9 +76,8 @@ open class VerifierConformanceTests {
             println("Verifier Conformance Tests")
             println("=".repeat(80))
             println()
-            println("Conformance suite: $conformanceHost:$conformancePort")
             println("Conformance available: $isConformanceAvailable")
-            println("Verifier ngrok URL: ${verifierNgrokUrl ?: "<not configured>"}")
+            println("Verifier URL configured: $isVerifierUrlConfigured")
             println()
 
             if (!isConformanceAvailable) {
@@ -130,10 +129,7 @@ open class VerifierConformanceTests {
 
             results.forEach { result ->
                 val status = if (result.passed) "✅ PASS" else "❌ FAIL"
-                println("$status: ${result.testName}")
-                if (!result.passed && result.message != null) {
-                    println("       ${result.message}")
-                }
+                println("$status: ${result.conformanceTestId.consoleId()}")
             }
 
             println()
