@@ -261,7 +261,7 @@ Dependencies
 
 - Web Portal2: [http://localhost:7105](http://localhost:7105)
 - Compose Web Wallet: [http://localhost:7106](http://localhost:7106)
-- Credential Repo: [http://localhost:7103](http://localhost:7103)
+- Credential Repo: [http://localhost:7103](http://localhost:7103) (included in `services` and `all`). To run it alongside both web apps, set `COMPOSE_PROFILES=identity,services` in `.env` and run `docker compose up`.
 
 Optional `WALLET_BRAND_*` variables in `.env` rewrite that app's `branding.json` (title and Material3 colours) at container start.
 
@@ -311,6 +311,23 @@ and the Compose web wallet's wallet-api2 base URL.
   - if not set, `latest` tag is used
 
 ## Troubleshooting
+
+### A service or an app is not reachable on its port
+
+Check the status of the containers:
+
+```bash
+$ docker compose ps -a
+```
+
+- **Some are `Created` instead of `Up`:** one container could not start, and because of that others were not started either.
+  A common cause is a port that is already in use: `docker compose up` then stops with an error that contains the port number.
+  Stop the program that uses it, or change the port in `.env` (e.g. `PG_ADMIN_PORT` for `8080`, `POSTGRES_DB_PORT` for `5432`),
+  and run `docker compose up` again.
+- **All containers are `Up`, but a port returns `502`.** The service may still be starting, or its
+  [profile](#start-services-using-compose-profiles) may be disabled.
+  Caddy also reserves `PG_ADMIN_PORT` (default `8080`), but this stack includes no database admin UI.
+  A `502` on that port can persist even with all profiles enabled.
 
 ### Updating ports doesn't work
 

@@ -226,37 +226,30 @@ services:
       - target: "$ISSUER_API2_PORT"
         published: $ISSUER_API2_PORT # issuer-api2
         protocol: tcp
-        mode: host
 
       - target: "$VERIFIER_API2_PORT"
         published: $VERIFIER_API2_PORT # verifier-api2
         protocol: tcp
-        mode: host
 
       - target: "$WALLET_API2_PORT"
         published: $WALLET_API2_PORT # wallet-api2
         protocol: tcp
-        mode: host
 
       - target: "$WEB_PORTAL2_PORT"
         published: $WEB_PORTAL2_PORT # web-portal2
         protocol: tcp
-        mode: host
 
       - target: "$WALLET_DEMO_COMPOSE_WEB_PORT"
         published: $WALLET_DEMO_COMPOSE_WEB_PORT # wallet-demo-compose-web
         protocol: tcp
-        mode: host
 
       - target: "$VC_REPO_PORT"
         published: $VC_REPO_PORT # vc-repo
         protocol: tcp
-        mode: host
 
       - target: "$PG_ADMIN_PORT"
         published: $PG_ADMIN_PORT # pg-admin
         protocol: tcp
-        mode: host
 
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile
