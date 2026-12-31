@@ -16,6 +16,7 @@ import id.walt.verifier2.OSSVerifier2FeatureCatalog
 import id.walt.verifier2.OSSVerifier2ServiceConfig
 import id.walt.verifier2.data.CrossDeviceFlowSetup
 import id.walt.verifier2.data.GeneralFlowConfig
+import id.walt.verifier2.data.SessionFailure
 import id.walt.verifier2.data.Verification2Session
 import id.walt.verifier2.data.VerificationSessionSetup
 import id.walt.verifier2.useBoundVerifierAddress
@@ -33,6 +34,8 @@ import io.ktor.http.Url
 import io.ktor.server.application.Application
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.time.Clock
 import kotlinx.serialization.json.*
 
@@ -43,11 +46,12 @@ class SdJwtVcValidityIntegrationTest {
         val offset: Long = 0,
         val disclosed: Boolean = false,
         val withheld: Boolean = false,
+        val alterGivenName: Boolean = false,
         val accepted: Boolean,
     )
 
     @Test
-    fun `default startup policies enforce validity and reject reserved disclosures`() {
+    fun `default startup policies enforce validity and reject reserved or altered disclosures`() {
         E2ETest("127.0.0.1", 0, failEarly = true).testBlock(
             features = listOf(OSSVerifier2FeatureCatalog),
             preload = {
@@ -77,6 +81,7 @@ class SdJwtVcValidityIntegrationTest {
                 Case("disclosed valid nbf", "nbf", -3600, disclosed = true, accepted = false),
                 Case("disclosed iat remains allowed", "iat", -3600, disclosed = true, accepted = true),
                 Case("optional exp absent", accepted = true),
+                Case("altered given_name disclosure", alterGivenName = true, accepted = false),
                 Case("withheld optional exp is not inferred", "exp", -3600, disclosed = true, withheld = true, accepted = true),
             )
             for (case in cases) testAndReturn(case.name) {
@@ -104,7 +109,10 @@ class SdJwtVcValidityIntegrationTest {
                 val jwt = issuer.signJws(payload.toString().encodeToByteArray(), mapOf(
                     "typ" to JsonPrimitive("dc+sd-jwt"), "kid" to JsonPrimitive(issuerKid),
                 ))
-                val presented = disclosures.filterNot { case.withheld && it == timeDisclosure }
+                val presentedName = if (case.alterGivenName) {
+                    SdJwtSelectiveDisclosure(givenName.salt, givenName.name, JsonPrimitive("Bob"))
+                } else givenName
+                val presented = listOfNotNull(presentedName, timeDisclosure.takeUnless { case.withheld })
                 val hashable = (listOf(jwt) + presented.map { it.encoded }).joinToString("~", postfix = "~")
                 val kbJwt = holder.signJws(buildJsonObject {
                     put("aud", request.getValue("client_id"))
@@ -122,6 +130,16 @@ class SdJwtVcValidityIntegrationTest {
                     if (case.accepted) Verification2Session.VerificationSessionStatus.SUCCESSFUL else Verification2Session.VerificationSessionStatus.FAILED,
                     session.status,
                 )
+                if (case.alterGivenName) {
+                    assertEquals(
+                        mapOf("error" to "invalid_request", "error_description" to "Invalid presentation response"),
+                        response.body<Map<String, String>>(),
+                    )
+                    assertNull(response.headers["X-Error-Id"])
+                    val failure = assertIs<SessionFailure.PresentationValidation>(session.failure)
+                    assertEquals("Presentation for 'c1' could not be parsed as dc+sd-jwt", failure.reason)
+                    assertNull(session.presentedRawData)
+                }
             }
         }
     }

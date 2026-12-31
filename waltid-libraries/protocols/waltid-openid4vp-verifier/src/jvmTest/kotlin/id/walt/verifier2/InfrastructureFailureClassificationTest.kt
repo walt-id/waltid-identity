@@ -1,5 +1,6 @@
 package id.walt.verifier2
 
+import id.walt.credentials.UnreachableDisclosuresException
 import id.walt.verifier2.verification2.isInfrastructureFailure
 import kotlinx.io.IOException
 import kotlin.test.Test
@@ -62,6 +63,7 @@ class InfrastructureFailureClassificationTest {
         // Conservative on purpose: an unrecognised exception stays a rejection, so a genuine client
         // bug is not hidden behind a retry loop.
         assertFalse(IllegalArgumentException("mdoc element digest mismatch").isInfrastructureFailure())
+        assertFalse(IllegalArgumentException(UnreachableDisclosuresException("Unknown digest")).isInfrastructureFailure())
         assertFalse(SerializationLikeException("Unexpected JSON token at offset 12").isInfrastructureFailure())
         assertFalse(Exception("Credential policy verification failed").isInfrastructureFailure())
     }
