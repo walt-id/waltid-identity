@@ -16,10 +16,6 @@ const ISSUER_DOCS_URL =
 const VERIFIER_DOCS_URL =
   "https://docs.walt.id/community-stack/verifier2/getting-started";
 
-const issuerSwagger = useSwaggerExamples(
-  issuerBase,
-  "/issuer2/credential-offers",
-);
 const issuerSession = useIssuerSession(issuerBase);
 const issuerProfiles = useProfiles(issuerBase);
 const issuerJson = ref("");
@@ -34,11 +30,6 @@ const verifierSession = useVerifierSession(verifierBase);
 const verifierJson = ref("");
 const verifierSelectedIndex = ref(0);
 
-watch(issuerSwagger.examples, (list) => {
-  if (list.length > 0 && !issuerJson.value) {
-    issuerJson.value = JSON.stringify(list[0].payload, null, 2);
-  }
-});
 watch(verifierSwagger.examples, (list) => {
   if (list.length > 0 && !verifierJson.value) {
     verifierJson.value = stringifyPaymentJson(list[0].payload, 2);
@@ -55,8 +46,6 @@ function syncViewportMode() {
 }
 
 onMounted(() => {
-  issuerSwagger.load();
-  issuerProfiles.load();
   verifierSwagger.load();
   syncViewportMode();
   window.addEventListener("resize", syncViewportMode);
@@ -71,6 +60,8 @@ const simpleAction = ref<"issue" | "verify">("issue");
 
 watch(walletId, () => {
   simpleProfileId.value = null;
+  issuerJson.value = "";
+  issuerSelectedIndex.value = 0;
 });
 
 watch(
@@ -89,9 +80,13 @@ const activeAction = computed(() =>
   effectiveMode.value === "simple" ? simpleAction.value : activeTab.value,
 );
 
-const docsUrl = computed(() =>
-  activeAction.value === "issue" ? ISSUER_DOCS_URL : VERIFIER_DOCS_URL,
+const enterpriseIssue = computed(() =>
+  activeAction.value === "issue" && wallet.value.issuer === "enterprise",
 );
+const docsUrl = computed(() => {
+  if (enterpriseIssue.value) return "https://docs.walt.id/enterprise-stack/services/issuer2-service/credential-offers/create-offer";
+  return activeAction.value === "issue" ? ISSUER_DOCS_URL : VERIFIER_DOCS_URL;
+});
 
 const swaggerUrl = computed(() =>
   activeAction.value === "issue" ? issuerBase : verifierBase,
@@ -237,7 +232,7 @@ const hasResult = computed(() =>
           </a>
 
           <a
-            v-if="!isMobile"
+            v-if="!isMobile && !enterpriseIssue"
             :href="swaggerUrl"
             target="_blank"
             rel="noopener noreferrer"
@@ -266,9 +261,10 @@ const hasResult = computed(() =>
           />
           <IssueEditor
             v-if="effectiveMode === 'advanced' && activeTab === 'issue'"
+            :key="walletId"
+            :wallet="wallet"
             v-model:json="issuerJson"
             v-model:selected-index="issuerSelectedIndex"
-            :swagger="issuerSwagger"
             :session="issuerSession"
             :profiles="issuerProfiles"
           />

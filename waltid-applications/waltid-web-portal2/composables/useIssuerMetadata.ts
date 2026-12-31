@@ -1,3 +1,4 @@
+import { computed, ref } from "vue";
 import type { WalletId } from "~/utils/walletCatalog";
 import type { DcqlClaimPath } from "~/utils/dcqlFromIssuerMetadata";
 
@@ -40,6 +41,7 @@ export interface IssuerCredentialConfiguration {
 
 export interface CredentialIssuerMetadata {
   credential_issuer?: string
+  deferred_credential_endpoint?: string
   credential_configurations_supported?: Record<string, IssuerCredentialConfiguration>
   [key: string]: unknown
 }

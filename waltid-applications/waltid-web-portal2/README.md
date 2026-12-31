@@ -33,9 +33,9 @@ The portal acts as a frontend that orchestrates these services to demonstrate cr
 This portal enables users to:
 
 - **Issue Credentials**: Create credential offers using custom JSON payloads and send them to wallets via OpenID4VCI (QR / deep link or Digital Credentials API)
-- **Select a Profile**: Choose an issuance profile from a dropdown (loaded from `/issuer2/profiles`). The selection overrides the `profileId` in the payload, and the full profile definition (`/issuer2/profiles/{profileId}`) is available in a collapsible JSON viewer
+- **Select a profile** from the selected wallet’s issuer and inspect its read-only definition.
 - **Verify Credentials**: Request credential presentations from wallets using OpenID4VP (including Digital Credentials API flows)
-- **Load Examples**: Auto-populate payloads from OpenAPI/Swagger specs served by the backend
+- **Load examples** for the selected issuer or verifier.
 - **Read the Docs**: Jump to the relevant Issuer/Verifier API docs from each tab
 - **Monitor Events**: Watch real-time protocol events stream in as wallets interact with the portal
 - **Test Flows**: Test end-to-end credential issuance and verification workflows
@@ -50,7 +50,7 @@ This portal enables users to:
 
 ### Credential Issuance Flow
 
-1. **Edit Payload**: Select a Swagger example or write a custom JSON credential offer payload
+1. **Edit the offer** by choosing a credential type and offer options. Advanced mode also lets you edit the offer JSON.
 2. **Create Offer**: Portal calls the Issuer API to generate a credential offer
 3. **Deliver to wallet** using one of:
    - **QR / deep link**: A QR code is displayed for the wallet to scan (enter PIN if required)
@@ -121,6 +121,8 @@ For signed PID wallet requests in Simple and Advanced mode, Portal2 loads the ve
 Supply those values through the server environment using a local `.env` during development or a Kubernetes secret for deployments. If `NUXT_VERIFIER_PROXY_TARGET` is unset, the create route uses `NUXT_PUBLIC_VERIFIER_BASE` when it is an absolute URL.
 
 The header wallet selector chooses which issuer and verifier policy the portal uses. **walt.id** uses the community issuer and an unsigned verification request. **EUDI Reference Wallet**, **France Identité**, **d-you**, and **Valera** use separate Enterprise issuer services. Credential cards are loaded from that issuer’s metadata. Offer creation, issuance events, and verification creation go through portal2. The browser sends a wallet id and does not receive issuer keys, verifier keys, or the Enterprise API token.
+
+In Advanced mode, **walt.id** loads Community profiles from `/issuer2/profiles`, profile details and Swagger examples. For Enterprise wallets, both modes use the selected issuer’s `credential_configurations_supported` entries. Provision each issuance profile under its configuration ID. Advanced mode keeps signing material on the issuer and lets you edit offer options such as authorization and expiry. Deferred offers require support from both the wallet and issuer. Switching wallets clears the offer draft. France Identité supports verification only.
 
 ```text
 NUXT_ES_BASE_URL=

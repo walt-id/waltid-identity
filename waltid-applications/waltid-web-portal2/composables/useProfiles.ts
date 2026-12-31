@@ -1,3 +1,5 @@
+import { ref } from "vue";
+
 export interface IssuerProfile {
   profileId: string
   name?: string
