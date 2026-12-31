@@ -228,6 +228,8 @@ jobs:
         with:
           api-level: ${{ steps.android-device-phase.outputs.emulator_api_level }}
           arch: x86_64
+          # The Enterprise Play Store image also needs headroom for System UI during API 37 startup.
+          cores: ${{ matrix.phase == 'enterprise-mobile' && 4 || 2 }}
           # Must match the system image the preinstall step resolved for this phase.
           target: ${{ steps.android-device-phase.outputs.emulator_target }}
           emulator-options: ${{ steps.android-device-phase.outputs.emulator_options }}

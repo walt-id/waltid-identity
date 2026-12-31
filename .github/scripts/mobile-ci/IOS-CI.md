@@ -192,6 +192,12 @@ propagate through the existing phase runner.
 
 ## Failure handling
 
+The shared destination step records the requested runtime, Xcode build and
+installed iOS runtimes. Native and Compose demo phase logs also show whether
+Xcode lists the freshly booted simulator before each test invocation and again
+on exit 70, before deletion. A missing destination or a diagnostic timeout
+leaves the test command responsible for the result.
+
 Consumer XCTest commands disable verbose system diagnostic collection by default
 with `-collect-test-diagnostics never`. This avoids long simulator diagnostic waits
 after tests complete; ordinary result bundles, assertions, reports and test

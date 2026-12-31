@@ -108,6 +108,23 @@ def serve_history():
             worker.join()
 
 
+def report_destination(simulator):
+    """Report what Xcode sees without dumping other devices or changing the test result."""
+    try:
+        output = subprocess.check_output(
+            ["xcrun", "xcdevice", "list", "--timeout", "3"], text=True, timeout=10, stderr=subprocess.PIPE
+        )
+        devices = json.loads(output)
+        device = next((item for item in devices if item.get("identifier") == simulator), None)
+        if device is None:
+            print("Xcode destination: booted simulator missing from xcdevice list", flush=True)
+        else:
+            print(f"Xcode destination: available={device.get('available')}, "
+                  f"OS={device.get('operatingSystemVersion')}, architecture={device.get('architecture')}", flush=True)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError) as error:
+        print(f"Cannot query Xcode destination ({type(error).__name__})", flush=True)
+
+
 def run_demo(demo, device, os_version, args):
     bundle = Path("TestResults.xcresult")
     simctl = ["xcrun", "simctl"]
@@ -119,8 +136,13 @@ def run_demo(demo, device, os_version, args):
         ).strip()
         try:
             subprocess.run(simctl + ["bootstatus", simulator, "-b"], check=True)
-            return subprocess.run(["xcodebuild", *args, "-destination", f"platform=iOS Simulator,id={simulator}",
-                                   "-resultBundlePath", bundle], env=env).returncode
+            report_destination(simulator)
+            result = subprocess.run(["xcodebuild", *args, "-destination", f"platform=iOS Simulator,id={simulator}",
+                                     "-resultBundlePath", bundle], env=env)
+            if result.returncode == 70:
+                print("Xcode exited 70. Rechecking the destination before cleanup.", flush=True)
+                report_destination(simulator)
+            return result.returncode
         finally:
             subprocess.run(simctl + ["delete", simulator], check=True)
 
