@@ -477,6 +477,32 @@ class BleTransportProviderTest {
     }
 
     @Test
+    fun `cancelling a completed close interrupts both GATT finish and the peer drain`() = runTest {
+        for (bearer in listOf(BleRawBearer.GATT, BleRawBearer.L2CAP)) {
+            val platform = FakePlatform()
+            val prepared = provider(BleMdocRoles.CentralClient(centralUuid), platform).prepare(context, this)
+            val raw = FakeRawConnection(bearer, 20)
+            if (bearer == BleRawBearer.GATT) raw.finishGate = CompletableDeferred()
+            platform.central.connection.complete(raw)
+            val connection = prepared.awaitConnection()
+            connection.send(ByteString(byteArrayOf(1)))
+
+            val closing = launch { connection.close(ProximityCloseReason.COMPLETED) }
+            advanceTimeBy(250)
+            assertTrue(raw.closeReasons.isEmpty())
+            assertEquals(if (bearer == BleRawBearer.GATT) 0 else 1, raw.finishCount)
+            val cancelledAt = testScheduler.currentTime
+            closing.cancel()
+            closing.join()
+            prepared.close(ProximityCloseReason.CANCELLED)
+
+            assertEquals(cancelledAt, testScheduler.currentTime)
+            assertEquals(listOf(ProximityCloseReason.CANCELLED), raw.closeReasons)
+            assertEquals(listOf(ProximityCloseReason.CANCELLED), platform.central.closeReasons)
+        }
+    }
+
+    @Test
     fun `L2CAP cancellation and failure close immediately`() = runTest {
         for (reason in listOf(ProximityCloseReason.CANCELLED, ProximityCloseReason.PROTOCOL_ERROR)) {
             val platform = FakePlatform()

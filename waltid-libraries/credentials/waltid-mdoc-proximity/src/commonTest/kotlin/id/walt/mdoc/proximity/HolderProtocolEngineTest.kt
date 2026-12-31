@@ -773,6 +773,39 @@ class HolderProtocolEngineTest {
     }
 
     @Test
+    fun `a terminal BLE disclosure can be cancelled while the bearer drains`() = realDispatcherTest {
+        val draining = CompletableDeferred<MdocHolderSessionState>()
+        val release = CompletableDeferred<Unit>()
+        val session = async {
+            runSingleRequestSession(onCompletedClose = { state ->
+                draining.complete(state)
+                release.await()
+            })
+        }
+        try {
+            val state = assertIs<MdocHolderSessionState.SendingResponse>(draining.await())
+            assertEquals(setOf(MdocHolderAction.CANCEL), state.legalActions)
+            session.cancel()
+            assertNotNull(withTimeoutOrNull(2.seconds) { session.join() })
+            assertTrue(session.isCancelled)
+        } finally {
+            release.complete(Unit)
+        }
+    }
+
+    @Test
+    fun `reader disconnect during BLE finish preserves the successful response`() = realDispatcherTest {
+        var finishing = false
+        val session = runSingleRequestSession(onCompletedClose = {
+            finishing = true
+            throw ProximityException(ProximityError.Transport("peer_disconnected", "Reader closed after response"))
+        })
+        assertTrue(finishing)
+        assertIs<MdocHolderSessionResult.Completed>(session.result)
+        assertEquals(1, session.responseMessages)
+    }
+
+    @Test
     fun `a denied consent decision cannot disclose credential data`() = realDispatcherTest {
         val denied = runSingleRequestSession(
             consent = { MdocConsentDecision.Deny(it.bindingToken) },
@@ -899,6 +932,7 @@ class HolderProtocolEngineTest {
         onResolve: suspend () -> Unit = {},
         readerAfterRequest: suspend (FakeProximityConnection) -> Unit = {},
         closeAfterFirstReceive: Boolean = false,
+        onCompletedClose: suspend (MdocHolderSessionState) -> Unit = {},
     ): SessionRun {
         val deviceKey = agreementKey("rejected-device-${deviceKeyCounter++}")
         val readerKey = agreementKey("rejected-reader-${deviceKeyCounter++}")
@@ -925,12 +959,25 @@ class HolderProtocolEngineTest {
             )
         )
         var resolveCalls = 0
-        val holder = if (closeAfterFirstReceive) object : ProximityConnection by loopback.holder {
+        lateinit var engine: MdocHolderProtocolEngine
+        val holder = object : ProximityConnection by loopback.holder {
+            private var closed = false
+
             override suspend fun receive(): ByteString? = loopback.holder.receive().also {
-                loopback.holder.close(ProximityCloseReason.PEER_DISCONNECTED)
+                if (closeAfterFirstReceive) loopback.holder.close(ProximityCloseReason.PEER_DISCONNECTED)
             }
-        } else loopback.holder
-        val engine = MdocHolderProtocolEngine(
+
+            override suspend fun close(reason: ProximityCloseReason) {
+                if (closed) return
+                closed = true
+                try {
+                    if (reason == ProximityCloseReason.COMPLETED) onCompletedClose(engine.state.value)
+                } finally {
+                    loopback.holder.close(reason)
+                }
+            }
+        }
+        engine = MdocHolderProtocolEngine(
             eDeviceKey = deviceKey,
             engagementSources = listOf(
                 QrMdocEngagementSource(listOf(FakeTransportProvider(method, holder)))

@@ -443,7 +443,15 @@ private class BleMessageConnection(
         }
     }
 
-    override suspend fun close(reason: ProximityCloseReason) = withContext(NonCancellable) {
+    override suspend fun close(reason: ProximityCloseReason) {
+        if (reason == ProximityCloseReason.COMPLETED) {
+            closeConnection(reason)
+        } else {
+            withContext(NonCancellable) { closeConnection(reason) }
+        }
+    }
+
+    private suspend fun closeConnection(reason: ProximityCloseReason) {
         sendMutex.withLock {
             val shouldClose = closeMutex.withLock {
                 if (closed) false else {
@@ -460,9 +468,10 @@ private class BleMessageConnection(
                             // A local flush or notification callback can precede the last radio
                             // packet by several seconds. Keep the bearer alive until the reader
                             // disconnects, with a bound for readers that wait for us to close.
-                            withTimeoutOrNull(BLE_COMPLETION_DRAIN_LIMIT) { closure.await() }
+                            withTimeoutOrNull(BLE_HOLDER_DRAIN_LIMIT) { closure.await() }
                         } catch (_: TimeoutCancellationException) {
                             finalReason = ProximityCloseReason.TIMEOUT
+                            currentCoroutineContext().ensureActive()
                             throw ProximityException(
                                 ProximityError.Transport(
                                     "ble_inactivity_timeout",
@@ -511,7 +520,9 @@ private class BleMessageConnection(
 
     private companion object {
         val BLE_INACTIVITY_TIMEOUT = 30.seconds
-        val BLE_COMPLETION_DRAIN_LIMIT = 15.seconds
+        // A reader only needs to flush its final termination write.
+        val BLE_COMPLETION_DRAIN_DELAY = 1.seconds
+        val BLE_HOLDER_DRAIN_LIMIT = 15.seconds
     }
 }
 

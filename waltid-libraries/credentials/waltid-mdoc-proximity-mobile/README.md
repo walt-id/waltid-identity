@@ -107,8 +107,11 @@ hybrid retrieval remains viable while its alternate bearer is active or connecti
 When the holder queues a terminal response, the GATT End write has a 30-second
 inactivity timeout. After GATT End or a successful L2CAP write, the holder
 allows up to 15 seconds for outstanding data to drain. A peer disconnect ends
-the wait early. This includes an empty response sent when reader trust policy
-rejects a request. The shared transport owns this wait on Android and iOS.
+the wait early. During a terminal BLE disclosure, the wallet stays in
+`SendingResponse` until the drain ends. The holder can cancel this wait,
+which closes the bearer immediately. Cancellation cannot retract data already
+handed to the radio. Empty responses, including trust policy rejections, also
+get time to drain during cleanup. Android and iOS share this behavior.
 
 Android hosts can override `AndroidMdocHostApduService.onIdleNdefSelected`
 to request their sharing UI once per idle field. The service rejects this
