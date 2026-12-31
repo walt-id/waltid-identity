@@ -27,16 +27,17 @@ fun Application.configureStatusPages() {
             if (status.value >= 500) {
                 logger.error(cause.diagnosticForLogging()) { "Unhandled exception, errorId=$errorId" }
             } else {
-                // A deliberate rejection (unknown session, invalid input, conflict) is not a server fault: one line
-                // with what the client was told is enough to find it by errorId, without an ERROR and stack trace.
-                val summary = if (cause is HttpStatusError) body["message"]?.jsonPrimitive?.contentOrNull else null
-                logger.info("Request rejected with ${status.value}, errorId=$errorId: ${cause::class.simpleName}: ${summary ?: status.description}")
+                logger.info(cause.rejectionForLogging(status, errorId))
             }
             call.response.header("X-Error-Id", errorId)
             call.respond(status, body)
         }
     }
 }
+
+/** Client-facing messages can contain a service target, session identifier or other request input. */
+internal fun Throwable.rejectionForLogging(status: HttpStatusCode, errorId: String): String =
+    "Request rejected with ${status.value}, errorId=$errorId: ${this::class.simpleName}: ${status.description}"
 
 /** Keep the type and throwing frames, omitting messages, causes and suppressed errors that may contain request data. */
 fun Throwable.diagnosticForLogging(): Throwable = Throwable(javaClass.name).also { it.stackTrace = stackTrace }

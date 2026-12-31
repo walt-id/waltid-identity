@@ -39,6 +39,19 @@ class StatusExceptionStatusPagesTest {
     }
 
     @Test
+    fun `a rejected request keeps its client detail out of the correlated log entry`() {
+        val detail = "Unknown target private-target"
+        val rejection = WebException(404, detail)
+        val status = statusCodeForException(rejection)
+
+        assertEquals(detail, exceptionMap(rejection, status, "error-1")["message"]?.jsonPrimitive?.content)
+        assertEquals(
+            "Request rejected with 404, errorId=error-1: WebException: Not Found",
+            rejection.rejectionForLogging(status, "error-1"),
+        )
+    }
+
+    @Test
     fun `reflected error context is serialized as JSON data rather than HTML`() = testApplication {
         val input = "<img src=a onerror=alert(1)>\"\\\n"
         application {
