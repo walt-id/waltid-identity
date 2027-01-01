@@ -106,6 +106,8 @@ IACA_KEY_ID="${KMS_ID}.portal-mdoc-iaca"
 X509_SERVICE_ID="${root}.portal-x509"
 request POST "${API_BASE}/v1/${IACA_KEY_ID}/kms-service-api/keys/generate" '{"backend":"jwk","keyType":"secp256r1","name":"Portal mdoc IACA"}'
 request POST "${API_BASE}/v1/${X509_SERVICE_ID}/resource-api/services/create" "{\"type\":\"x509-service\",\"_id\":\"${X509_SERVICE_ID}\"}"
+# The X.509 service can only sign with keys from a KMS that it depends on.
+request POST "${API_BASE}/v1/${X509_SERVICE_ID}/x509-service-api/dependencies/add" "{\"dependency\":\"${KMS_ID}\"}"
 
 # Generate an AT document signer for the existing KMS key. Only the leaf goes in x5Chain.
 iaca_body="$(python3 - "$IACA_KEY_ID" <<'PYTHON'
