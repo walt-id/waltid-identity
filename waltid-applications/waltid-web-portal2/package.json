@@ -7,7 +7,8 @@
     "generate": "nuxi generate",
     "start": "node .output/server/index.mjs",
     "test": "node --test --experimental-strip-types utils/*.test.ts",
-    "test:proxy": "node --test tests/portalProxy.test.mjs"
+    "test:proxy": "node --test tests/portalProxy.test.mjs",
+    "test:provision": "node --test tests/provisionEnterpriseDemo.test.mjs"
   },
   "dependencies": {
     "lossless-json": "4.3.4",
