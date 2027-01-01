@@ -33,9 +33,9 @@ The portal acts as a frontend that orchestrates these services to demonstrate cr
 This portal enables users to:
 
 - **Issue Credentials**: Create credential offers using custom JSON payloads and send them to wallets via OpenID4VCI (QR / deep link or Digital Credentials API)
-- **Select a Profile**: Choose an issuance profile from a dropdown (loaded from `/issuer2/profiles`). The selection overrides the `profileId` in the payload, and the full profile definition (`/issuer2/profiles/{profileId}`) is available in a collapsible JSON viewer
+- **Select a profile** from the selected wallet’s issuer and inspect its read-only definition.
 - **Verify Credentials**: Request credential presentations from wallets using OpenID4VP (including Digital Credentials API flows)
-- **Load Examples**: Auto-populate payloads from OpenAPI/Swagger specs served by the backend
+- **Load examples** for the selected issuer or verifier.
 - **Read the Docs**: Jump to the relevant Issuer/Verifier API docs from each tab
 - **Monitor Events**: Watch real-time protocol events stream in as wallets interact with the portal
 - **Test Flows**: Test end-to-end credential issuance and verification workflows
@@ -50,7 +50,7 @@ This portal enables users to:
 
 ### Credential Issuance Flow
 
-1. **Edit Payload**: Select a Swagger example or write a custom JSON credential offer payload
+1. **Edit the offer** by choosing a credential type and offer options. Advanced mode also lets you edit the offer JSON.
 2. **Create Offer**: Portal calls the Issuer API to generate a credential offer
 3. **Deliver to wallet** using one of:
    - **QR / deep link**: A QR code is displayed for the wallet to scan (enter PIN if required)
@@ -120,7 +120,9 @@ For signed PID wallet requests in Simple and Advanced mode, Portal2 loads the ve
 
 Supply those values through the server environment using a local `.env` during development or a Kubernetes secret for deployments. If `NUXT_VERIFIER_PROXY_TARGET` is unset, the create route uses `NUXT_PUBLIC_VERIFIER_BASE` when it is an absolute URL.
 
-The header wallet selector chooses which issuer and verifier policy the portal uses. **walt.id** uses the community issuer and an unsigned verification request. **EUDI Reference Wallet**, **France Identité**, and **d-you** use separate Enterprise issuer services. Credential cards are loaded from that issuer’s metadata. Offer creation, issuance events, and verification creation go through portal2. The browser sends a wallet id and does not receive issuer keys, verifier keys, or the Enterprise API token.
+The header wallet selector chooses which issuer and verifier policy the portal uses. **walt.id** uses the community issuer and an unsigned verification request. **EUDI Reference Wallet**, **France Identité**, **d-you**, and **Valera** use separate Enterprise issuer services. Credential cards are loaded from that issuer’s metadata. Offer creation, issuance events, and verification creation go through portal2. The browser sends a wallet id and does not receive issuer keys, verifier keys, or the Enterprise API token.
+
+In Advanced mode, **walt.id** loads Community profiles from `/issuer2/profiles`, profile details and Swagger examples. For Enterprise wallets, both modes use the selected issuer’s `credential_configurations_supported` entries. Provision each issuance profile under its configuration ID. Advanced mode keeps signing material on the issuer and lets you edit offer options such as authorization and expiry. Deferred offers require support from both the wallet and issuer. Switching wallets clears the offer draft. France Identité supports verification only.
 
 ```text
 NUXT_ES_BASE_URL=
@@ -129,15 +131,22 @@ NUXT_ES_PASSWORD=
 NUXT_ES_EUDI_REF_ISSUER_TARGET=
 NUXT_ES_FRANCE_IDENTITE_ISSUER_TARGET=
 NUXT_ES_DYOU_ISSUER_TARGET=
+NUXT_ES_VALERA_ISSUER_TARGET=
 ```
 
 `NUXT_ES_EMAIL` and `NUXT_ES_PASSWORD` stay on the portal2 server. It signs in at `{NUXT_ES_BASE_URL}/auth/account/emailpass` and sends the returned session token as `Authorization: Bearer`. Leave the Enterprise values empty until `scripts/provision-enterprise-demo.sh` has created the issuer services. That script reads `ES_ADMIN_TOKEN` and does not print it. On the public demo, organization creation is disabled, so the script creates a dedicated tenant in `ES_ORGANIZATION` (default `waltid`).
 
-Hosted portal2 reads the same six names from the `portal2-enterprise-secret` Kubernetes secret. Manual branch deploys create that secret from `PORTAL2_ENTERPRISE_ENV_TEST`, a dotenv document that is not committed. Test and demo deployments use the secret already present in the cluster, alongside `portal2-pid-secret`.
+Hosted portal2 reads the same names from the `portal2-enterprise-secret` Kubernetes secret. `NUXT_ES_VALERA_ISSUER_TARGET` is optional for deployment. Until it is set, selecting Valera for issuance reports that its issuer is not configured. Manual branch deploys create that secret from `PORTAL2_ENTERPRISE_ENV_TEST`, a dotenv document that is not committed. Test and demo deployments use the secret already present in the cluster, alongside `portal2-pid-secret`.
 
 ### German sandbox interoperability
 
 For d-you, Portal2 offers the PID credential types for verification only. The German sandbox requires a PID-provider entitlement that the demo issuer does not have. Other advertised credentials can still be issued. Default d-you PID-only requests authenticate the German sandbox PID provider list using its independently published list-signing certificate. Verifier2 uses the provider’s issuance and revocation services to authorize separate status-list signing CAs, while retaining signature and credential-status checks for both mdoc and SD-JWT PID. Explicit credential policies remain configurable. Update the pinned public certificate when the sandbox list signer rotates. For d-you PID-only presentation requests that contain an mdoc PID, Portal2 omits `mso_mdoc/certificate_profile` because the sandbox signing certificate currently lacks mandatory ETSI PID profile extensions. The other default VP checks and the configured credential policies remain in effect. Restore the certificate-profile check once the sandbox supplies a compliant certificate.
+
+### Valera interoperability
+
+Valera uses its own issuer for the mdoc and SD-JWT PID. Both include the nationality, expiry date, issuing authority and issuing country, which Valera requires. The setup script keeps the signer of an existing Valera `pid-mdoc` profile when it has both an `issuerKeyId` and an `x5Chain`. Otherwise it reuses the signer of the EUDI Reference `pid-mdoc` profile. If neither is complete, it skips the Valera issuer. Configure the EUDI Reference signer, then rerun the script. Verification reuses the `NUXT_PID_EUDI_REF_*` values. For Valera PID-only presentation requests that contain an mdoc PID, Portal2 omits `mso_mdoc/certificate_profile` because the EUDI test CA certificate that signs the demo PID has no `qcStatements` extension and only an HTTPS CRL distribution point, where the ETSI PID profile requires HTTP or LDAP. The other default checks remain in effect. Restore the check once the issuer uses a compliant certificate.
+
+Batch, deferred and DC API flows are not offered because they have not been tested with Valera.
 
 ### Batch and deferred issuance in Simple view
 

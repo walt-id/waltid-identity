@@ -1,5 +1,5 @@
 import { createError, defineEventHandler, readBody } from "h3";
-import { applyDyouPidVerificationPolicies } from "../../../utils/dyouPidVerification";
+import { applyDyouPidVerificationPolicies } from "../../../utils/pidVerificationPolicies";
 import {
   injectPidMaterial,
   loadPidMaterial,

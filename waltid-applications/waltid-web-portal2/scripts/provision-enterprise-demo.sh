@@ -73,6 +73,46 @@ else:
 PY
 }
 
+# Save an issuer resource to a file, or {} when Enterprise confirms that the target does not exist.
+# Any other failure stops the script.
+read_optional() {
+  local target="$1"
+  local url="${API_BASE}/v2/${target}/issuer-service-api/$2"
+  local output="$3"
+  local code
+  code="$(curl -sS -o "$output" -w "%{http_code}" \
+    -H "Authorization: Bearer ${ES_ADMIN_TOKEN}" \
+    -H "Accept: application/json" \
+    "$url")"
+  python3 - "$code" "$output" "$url" "$target" <<'PY'
+import json, pathlib, sys
+code, path, url, target = sys.argv[1:]
+file = pathlib.Path(path)
+try:
+    body = json.loads(file.read_text())
+except ValueError:
+    body = None
+if code == "200" and isinstance(body, dict):
+    sys.exit(0)
+# A proxy or an unknown route can also answer 404, so require Enterprise's message for this target.
+if code == "404" and isinstance(body, dict) and body.get("message") == f"Target entry not found for path '{target}'":
+    file.write_text("{}")
+    sys.exit(0)
+print(f"GET {url} -> {code}; stopping because the current state is unknown", file=sys.stderr)
+sys.exit(1)
+PY
+}
+
+# Save a profile's signing key and certificate chain to a file, or {} when either is missing.
+save_signer() {
+  python3 - "$1" "$2" <<'PY'
+import json, sys
+profile = json.load(open(sys.argv[1]))
+complete = (profile.get("issuerKeyId") or "").strip() and profile.get("x5Chain")
+json.dump({key: profile[key] for key in ("issuerKeyId", "x5Chain")} if complete else {}, open(sys.argv[2], "w"))
+PY
+}
+
 org_body="$(python3 - <<'PY'
 import json
 print(json.dumps({"_id": "portal-wallets", "profile": {"name": "Portal wallets"}}))
@@ -106,6 +146,8 @@ IACA_KEY_ID="${KMS_ID}.portal-mdoc-iaca"
 X509_SERVICE_ID="${root}.portal-x509"
 request POST "${API_BASE}/v1/${IACA_KEY_ID}/kms-service-api/keys/generate" '{"backend":"jwk","keyType":"secp256r1","name":"Portal mdoc IACA"}'
 request POST "${API_BASE}/v1/${X509_SERVICE_ID}/resource-api/services/create" "{\"type\":\"x509-service\",\"_id\":\"${X509_SERVICE_ID}\"}"
+# The X.509 service can only sign with keys from a KMS that it depends on.
+request POST "${API_BASE}/v1/${X509_SERVICE_ID}/x509-service-api/dependencies/add" "{\"dependency\":\"${KMS_ID}\"}"
 
 # Generate an AT document signer for the existing KMS key. Only the leaf goes in x5Chain.
 iaca_body="$(python3 - "$IACA_KEY_ID" <<'PYTHON'
@@ -147,7 +189,7 @@ request POST "${API_BASE}/v1/${X509_SERVICE_ID}/x509-service-api/iso/document-si
 
 portrait_file="$repo_root/waltid-applications/waltid-wallet-demo-test-fixtures/resources/files/synthetic-portrait.jpg"
 python3 - "$tmp/issuers.json" "$KEY_ID" "$KMS_ID" "$tmp/body" "$portrait_file" <<'PY'
-import base64, json, sys
+import base64, copy, json, sys
 from pathlib import Path
 path, key_id, kms_id, signer_path, portrait_path = sys.argv[1:]
 signer = json.loads(Path(signer_path).read_text())["certificatePEM"]
@@ -334,66 +376,148 @@ profiles = {
         },
     },
 }
+# Valera requires nationality, expiry and issuing authority details in both PID formats.
+pid_namespace = "eu.europa.ec.eudi.pid.1"
+valera_configurations = {id: copy.deepcopy(configurations[id]) for id in ("pid-mdoc", "pid-sd-jwt")}
+valera_configurations["pid-mdoc"]["credential_metadata"]["claims"] += [
+    claim([pid_namespace, "nationality"], "Nationality"),
+    claim([pid_namespace, "expiry_date"], "Expiry date"),
+    claim([pid_namespace, "issuing_authority"], "Issuing authority"),
+    claim([pid_namespace, "issuing_country"], "Issuing country"),
+]
+valera_configurations["pid-sd-jwt"]["credential_metadata"]["claims"] += [
+    claim(["nationalities"], "Nationalities"),
+    claim(["date_of_expiry"], "Expiry date"),
+    claim(["issuing_authority"], "Issuing authority"),
+    claim(["issuing_country"], "Issuing country"),
+]
+valera_profiles = {id: copy.deepcopy(profiles[id]) for id in ("pid-mdoc", "pid-sd-jwt")}
+valera_profiles["pid-mdoc"]["credentialData"][pid_namespace].update({
+    "nationality": ["AT"],
+    "expiry_date": "2030-12-31",
+    "issuing_authority": "Demo PID Authority",
+    "issuing_country": "AT",
+})
+valera_profiles["pid-mdoc"]["mDocNameSpacesDataMappingConfig"][pid_namespace]["entriesConfigMap"]["expiry_date"] = {
+    "type": "string", "conversionType": "stringToFullDate",
+}
+sd_jwt_details = {
+    "nationalities": ["AT"],
+    "date_of_expiry": "2030-12-31",
+    "issuing_authority": "Demo PID Authority",
+    "issuing_country": "AT",
+}
+valera_profiles["pid-sd-jwt"]["credentialData"].update(sd_jwt_details)
+valera_profiles["pid-sd-jwt"]["selectiveDisclosure"]["fields"].update(
+    {name: {"sd": True} for name in sd_jwt_details}
+)
+valera_profiles["pid-sd-jwt"]["selectiveDisclosure"]["fields"]["nationalities"]["arrayChildren"] = {
+    "wildcard": {"sd": True},
+}
 json.dump({
     "configurations": configurations,
     "profiles": profiles,
+    "valera": {"configurations": valera_configurations, "profiles": valera_profiles},
     "kms": kms_id,
     "tokenKeyId": key_id,
 }, open(path, "w"))
 PY
 
-for issuer in eudi-reference france-identite d-you; do
+valera_target=""
+for issuer in eudi-reference france-identite d-you valera; do
   issuer_target="${root}.${issuer}"
   existing="$tmp/existing-${issuer}.json"
-  existing_code="$(curl -sS -o "$existing" -w "%{http_code}" \
-    -H "Authorization: Bearer ${ES_ADMIN_TOKEN}" \
-    -H "Accept: application/json" \
-    "${API_BASE}/v2/${issuer_target}/issuer-service-api/configuration/view" || true)"
-  if [[ "$existing_code" != "200" ]]; then
-    printf '{}' > "$existing"
+  signer="$tmp/signer-${issuer}.json"
+  printf '{}' > "$signer"
+  if [[ "$issuer" == "valera" ]]; then
+    # mdoc issuance needs a certificate chain. Keep Valera's own signer, or share the EUDI Reference issuer's.
+    for signer_target in "$issuer_target" "$eudi_target"; do
+      read_optional "${signer_target}.pid-mdoc" credentials/profiles "$tmp/signer-profile.json"
+      save_signer "$tmp/signer-profile.json" "$signer"
+      if [[ "$(cat "$signer")" != "{}" ]]; then
+        break
+      fi
+    done
+    if [[ "$(cat "$signer")" == "{}" ]]; then
+      echo "Skipping the Valera issuer: ${eudi_target}.pid-mdoc has no issuerKeyId or x5Chain. Configure its signer, then rerun this script." >&2
+      continue
+    fi
   fi
-  issuer_body="$(python3 - "$tmp/issuers.json" "$issuer_target" "$issuer" "$existing" <<'PY'
+  read_optional "$issuer_target" configuration/view "$existing"
+  issuer_body="$(python3 - "$tmp/issuers.json" "$issuer_target" "$issuer" "$existing" "$tmp/existing-eudi-reference.json" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1]))
-target, issuer, existing_path = sys.argv[2:]
+target, issuer, existing_path, eudi_path = sys.argv[2:]
 existing = json.load(open(existing_path))
 configurations = data["configurations"]
 if issuer == "france-identite":
     configurations = {"pid-mdoc": configurations["pid-mdoc"]}
-body = {
-    "type": "issuer2",
-    "_id": target,
-    "kms": existing.get("kms") or data["kms"],
-    "tokenKeyId": existing.get("tokenKeyId") or data["tokenKeyId"],
-    "credentialConfigurations": configurations,
-}
-if issuer in ("eudi-reference", "d-you"):
-    body["batchCredentialIssuance"] = existing.get("batchCredentialIssuance") or {"batch_size": 10}
-if existing.get("signedMetadata"):
-    body["signedMetadata"] = existing["signedMetadata"]
+elif issuer == "valera":
+    configurations = data["valera"]["configurations"]
+if existing:
+    # An update replaces the whole configuration, so send back everything this script does not manage.
+    body = {**existing, "credentialConfigurations": {**existing["credentialConfigurations"], **configurations}}
+else:
+    body = {
+        "type": "issuer2",
+        "_id": target,
+        "kms": data["kms"],
+        "tokenKeyId": data["tokenKeyId"],
+        "credentialConfigurations": configurations,
+    }
+    if issuer == "valera":
+        # Share the EUDI Reference signing setup, but not its registration, which names that issuer.
+        eudi = json.load(open(eudi_path))
+        body.update({key: eudi[key] for key in ("kms", "tokenKeyId", "signedMetadata") if eudi.get(key)})
+if issuer in ("eudi-reference", "d-you") and not body.get("batchCredentialIssuance"):
+    body["batchCredentialIssuance"] = {"batch_size": 10}
 print(json.dumps(body))
 PY
 )"
-  request POST "${API_BASE}/v1/${issuer_target}/resource-api/services/create" "$issuer_body"
-  request PUT "${API_BASE}/v2/${issuer_target}/issuer-service-api/configuration/update" "$issuer_body"
+  if [[ "$(cat "$existing")" == "{}" ]]; then
+    request POST "${API_BASE}/v1/${issuer_target}/resource-api/services/create" "$issuer_body"
+  else
+    request PUT "${API_BASE}/v2/${issuer_target}/issuer-service-api/configuration/update" "$issuer_body"
+  fi
   if [[ "$issuer" == "france-identite" ]]; then
     profile_ids=(pid-mdoc)
+  elif [[ "$issuer" == "valera" ]]; then
+    profile_ids=(pid-mdoc pid-sd-jwt)
   else
     profile_ids=(pid-mdoc pid-sd-jwt mdl sca-payment)
   fi
   for profile in "${profile_ids[@]}"; do
-    profile_body="$(python3 - "$tmp/issuers.json" "$profile" <<'PY'
+    method="POST"
+    printf '{}' > "$tmp/profile.json"
+    if [[ "$issuer" == "valera" ]]; then
+      read_optional "${issuer_target}.${profile}" credentials/profiles "$tmp/profile.json"
+      save_signer "$tmp/profile.json" "$tmp/profile-signer.json"
+      if [[ "$(cat "$tmp/profile-signer.json")" != "{}" ]]; then
+        echo "${issuer_target}.${profile} already has a signer; left unchanged"
+        continue
+      fi
+      # Repair a profile that was created without a complete signer.
+      if [[ "$(cat "$tmp/profile.json")" != "{}" ]]; then
+        method="PUT"
+      fi
+    fi
+    profile_body="$(python3 - "$tmp/issuers.json" "$profile" "$issuer" "$tmp/profile.json" "$signer" <<'PY'
 import json, sys
-data = json.load(open(sys.argv[1]))
-print(json.dumps(data["profiles"][sys.argv[2]]))
+path, profile, issuer, existing_path, signer_path = sys.argv[1:]
+data = json.load(open(path))
+existing = json.load(open(existing_path))
+signer = json.load(open(signer_path))
+desired = (data["valera"] if issuer == "valera" else data)["profiles"][profile]
+print(json.dumps({**(existing or desired), **signer}))
 PY
 )"
-    request POST "${API_BASE}/v2/${issuer_target}.${profile}/issuer-service-api/credentials/profiles" "$profile_body"
+    request "$method" "${API_BASE}/v2/${issuer_target}.${profile}/issuer-service-api/credentials/profiles" "$profile_body"
   done
   case "$issuer" in
     eudi-reference) eudi_target="$issuer_target" ;;
     france-identite) france_target="$issuer_target" ;;
     d-you) dyou_target="$issuer_target" ;;
+    valera) valera_target="$issuer_target" ;;
   esac
 done
 
@@ -402,4 +526,5 @@ NUXT_ES_BASE_URL=${API_BASE}
 NUXT_ES_EUDI_REF_ISSUER_TARGET=${eudi_target}
 NUXT_ES_FRANCE_IDENTITE_ISSUER_TARGET=${france_target}
 NUXT_ES_DYOU_ISSUER_TARGET=${dyou_target}
+NUXT_ES_VALERA_ISSUER_TARGET=${valera_target}
 EOF

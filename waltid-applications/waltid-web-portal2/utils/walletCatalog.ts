@@ -5,6 +5,7 @@ export const WALLET_IDS = [
   "eudi-reference-wallet",
   "france-identite",
   "d-you",
+  "valera",
 ] as const;
 
 export type WalletId = (typeof WALLET_IDS)[number];
@@ -79,6 +80,19 @@ export const WALLETS: readonly WalletDefinition[] = [
     deferredIssuance: false,
     verification: { signed: true, encrypted: true },
   },
+  {
+    id: "valera",
+    label: "🇦🇹 Valera",
+    learnMoreUrl: "https://github.com/a-sit-plus/valera",
+    issuer: "enterprise",
+    issuerTargetEnv: "NUXT_ES_VALERA_ISSUER_TARGET",
+    // Valera accepts the same verifier identity as the EUDI Reference Wallet.
+    materialId: "eudi-reference-wallet",
+    dcApi: { issuance: false, presentation: false },
+    issuance: true,
+    deferredIssuance: false,
+    verification: { signed: true, encrypted: true },
+  },
 ];
 
 /** The German sandbox grants our issuer an EAA role, but no PID-provider entitlement. */
@@ -99,7 +113,7 @@ export function getWallet(id: string): WalletDefinition {
   const wallet = WALLETS.find((entry) => entry.id === id);
   if (!wallet) {
     throw new Error(
-      "walletId must be walt-id, eudi-reference-wallet, france-identite, or d-you",
+      "walletId must be walt-id, eudi-reference-wallet, france-identite, d-you, or valera",
     );
   }
   return wallet;

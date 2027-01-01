@@ -6,7 +6,7 @@ import {
   enterpriseOfferUrl,
   resolveOfferForward,
 } from "./offerRouting.ts";
-import { applyVerificationPolicy } from "./verificationRouting.ts";
+import { applyVerificationPolicy, walletForVerification } from "./verificationRouting.ts";
 import { canIssueCredential, getWallet } from "./walletCatalog.ts";
 
 test("France Identité stays verification-only", () => {
@@ -30,6 +30,32 @@ test("d-you PID types remain verification-only while other credentials support i
   assert.equal(canIssueCredential(dyou, { format: "mso_mdoc", doctype: "org.iso.18013.5.1.mDL" }), true);
   assert.equal(canIssueCredential(dyou, { format: "dc+sd-jwt", vct: "urn:eudi:sca:payment:1" }), true);
   assert.equal(canIssueCredential(getWallet("france-identite")), false);
+});
+
+test("Valera issues both PID formats from its own issuer", () => {
+  process.env.NUXT_ES_BASE_URL = "https://issuer.example";
+  process.env.NUXT_ES_VALERA_ISSUER_TARGET = "waltid.portal-wallets.valera";
+  const valera = getWallet("valera");
+  for (const [profileId, pid] of [
+    ["pid-mdoc", { format: "mso_mdoc", doctype: "eu.europa.ec.eudi.pid.1" }],
+    ["pid-sd-jwt", { format: "dc+sd-jwt", vct: "urn:eudi:pid:1" }],
+  ] as const) {
+    assert.equal(canIssueCredential(valera, pid, profileId), true);
+    const forward = resolveOfferForward({ walletId: "valera", profileId, authMethod: "PRE_AUTHORIZED" });
+    assert.equal(forward.url, enterpriseOfferUrl("waltid.portal-wallets.valera", profileId));
+  }
+
+  delete process.env.NUXT_ES_VALERA_ISSUER_TARGET;
+  assert.throws(
+    () => resolveOfferForward({ walletId: "valera", profileId: "pid-mdoc", authMethod: "PRE_AUTHORIZED" }),
+    /NUXT_ES_VALERA_ISSUER_TARGET is not configured/,
+  );
+});
+
+test("Valera shares verifier material without changing EUDI Reference Wallet routing", () => {
+  assert.equal(walletForVerification({ walletId: "valera" }).id, "valera");
+  assert.equal(getWallet("valera").materialId, "eudi-reference-wallet");
+  assert.equal(walletForVerification({ materialId: "eudi-reference-wallet" }).id, "eudi-reference-wallet");
 });
 
 test("Simple view offers DC API creation only for a wallet with an issuance provider", () => {

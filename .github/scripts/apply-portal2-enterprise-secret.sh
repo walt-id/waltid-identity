@@ -22,6 +22,9 @@ for name in \
 do
   grep -qxF "$name" <<< "$present" || missing+=("$name")
 done
+if ! grep -qxF NUXT_ES_VALERA_ISSUER_TARGET <<< "$present"; then
+  echo "::warning::NUXT_ES_VALERA_ISSUER_TARGET is not set. Valera issuance will be unavailable."
+fi
 if [[ ${#missing[@]} -gt 0 ]]; then
   echo "::error::PORTAL2_ENTERPRISE_ENV is missing: ${missing[*]}"
   exit 1

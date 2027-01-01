@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import type { useSwaggerExamples } from "~/composables/useSwaggerExamples";
+import type { WalletDefinition } from "~/utils/walletCatalog";
 import type { useIssuerSession } from "~/composables/useIssuerSession";
 import type { useProfiles } from "~/composables/useProfiles";
-import { canIssueCredential } from "~/utils/walletCatalog";
+import { useAdvancedIssuer } from "~/composables/useAdvancedIssuer";
 import {
   DC_API_ISSUANCE_DOCS_URL,
   getDcApiIssuanceSupport,
 } from "~/utils/dcApiIssuance";
 
 const props = defineProps<{
-  swagger: ReturnType<typeof useSwaggerExamples>;
+  wallet: WalletDefinition;
   session: ReturnType<typeof useIssuerSession>;
   profiles: ReturnType<typeof useProfiles>;
 }>();
@@ -20,7 +20,6 @@ const selectedIndex = defineModel<number>("selectedIndex", { default: 0 });
 const keyJson = ref("");
 const x5ChainValues = ref([""]);
 const optionsError = ref<string | null>(null);
-const useDcApi = ref(false);
 const dcApiMediationRequired = ref(false);
 const dcApiSupport = ref(getDcApiIssuanceSupport());
 
@@ -28,132 +27,28 @@ onMounted(() => {
   dcApiSupport.value = getDcApiIssuanceSupport();
 });
 
+const enterprise = props.wallet.issuer === "enterprise";
+const { catalog, selectedProfile, selectProfile, mapExamplePayload, readPayload, payloadError, useDcApi, sendOffer } =
+  useAdvancedIssuer(props.wallet, useRuntimeConfig().public.issuerBase, props.profiles, json, selectedIndex);
 watch(useDcApi, (enabled) => {
   if (enabled) dcApiSupport.value = getDcApiIssuanceSupport();
 });
+const { profiles: availableProfiles, loading: profilesLoading, error: profilesError, options } = catalog;
+void catalog.load();
 
-// The profile selected in the dropdown. This overrides the (hardcoded) profileId
-// that ships in the Swagger example payload.
-const selectedProfile = ref("");
-const { wallet } = useSelectedWallet();
-const issuerMetadata = useIssuerMetadata(useRuntimeConfig().public.issuerBase as string);
-const isDyou = computed(() => wallet.value.id === "d-you");
-const availableProfiles = computed(() => isDyou.value
-  ? Object.entries(issuerMetadata.configurations.value)
-    .filter(([id, configuration]) => canIssueCredential(wallet.value, configuration, id))
-    .map(([id, configuration]) => ({
-      profileId: id,
-      name: configuration.credential_metadata?.display?.[0]?.name,
-    }))
-  : props.profiles.profiles.value,
-);
-const profilesLoading = computed(() => isDyou.value ? issuerMetadata.loading.value : props.profiles.loading.value);
-const profilesError = computed(() => isDyou.value ? issuerMetadata.error.value : props.profiles.error.value);
-
-watch(isDyou, (dyou) => {
-  selectedProfile.value = "";
-  if (dyou) void issuerMetadata.load("d-you");
-}, { immediate: true });
-
-const canSubmit = computed(() => {
-  if (!json.value.trim()) return false;
-  try {
-    const payload = readPayload();
-    if (isDyou.value) {
-      const id = payload.credentialConfigurationId ?? payload.profileId;
-      return !profilesLoading.value && !profilesError.value &&
-        availableProfiles.value.some((profile) => profile.profileId === id);
-    }
-    return true;
-  } catch {
-    return false;
-  }
-});
 const submitDisabled = computed(
   () =>
-    !canSubmit.value ||
+    !!payloadError.value ||
+    (enterprise && (profilesLoading.value || !!profilesError.value)) ||
     !!optionsError.value ||
     props.session.loading.value ||
     (useDcApi.value && !dcApiSupport.value.supported),
 );
 
-function readPayload(): Record<string, unknown> {
-  const parsed = JSON.parse(json.value || "{}");
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Request body must be a JSON object.");
-  }
-  return parsed as Record<string, unknown>;
-}
-
-function readProfileId(raw: string): string | null {
-  try {
-    const obj = JSON.parse(raw || "{}");
-    const id = isDyou.value ? obj?.credentialConfigurationId ?? obj?.profileId : obj?.profileId;
-    return typeof id === "string" ? id : null;
-  } catch {
-    return null;
-  }
-}
-
-// Force the payload's profileId to match the dropdown selection.
-function applyOverride() {
-  if (!selectedProfile.value) return;
-  try {
-    const obj = JSON.parse(json.value || "{}") as Record<string, unknown>;
-    obj.profileId = selectedProfile.value;
-    if (isDyou.value && obj.credentialConfigurationId !== undefined) {
-      obj.credentialConfigurationId = selectedProfile.value;
-    }
-    json.value = JSON.stringify(obj, null, 2);
-  } catch {
-    // payload not valid JSON — leave it untouched
-  }
-}
-
-/** Keep the user's Credential Type when swapping swagger offer examples. */
-function mapExamplePayload(payload: unknown): unknown {
-  const obj = JSON.parse(JSON.stringify(payload)) as Record<string, unknown>;
-  if (selectedProfile.value) {
-    obj.profileId = selectedProfile.value;
-    if (isDyou.value && obj.credentialConfigurationId !== undefined) {
-      obj.credentialConfigurationId = selectedProfile.value;
-    }
-  }
-  return obj;
-}
-
-// Initialise the dropdown once profiles + payload are available: prefer the
-// profileId already present in the example, otherwise the first profile.
-// Never re-sync from payload after the user (or init) has chosen a profile.
-watch(
-  [availableProfiles, profilesLoading, json],
-  () => {
-    const list = availableProfiles.value;
-    if (profilesLoading.value || list.length === 0 ||
-        list.some((profile) => profile.profileId === selectedProfile.value)) return;
-    const fromPayload = readProfileId(json.value);
-    const matchesPayload =
-      !!fromPayload && list.some((p) => p.profileId === fromPayload);
-    selectedProfile.value = matchesPayload ? fromPayload! : list[0]!.profileId;
-    if (!matchesPayload) applyOverride();
-    if (!isDyou.value) props.profiles.loadDetail(selectedProfile.value);
-  },
-  { immediate: true },
-);
-
-function onProfileChange(e: Event) {
-  selectedProfile.value = (e.target as HTMLSelectElement).value;
-  applyOverride();
-  if (!isDyou.value) props.profiles.loadDetail(selectedProfile.value);
-}
-
-const selectedProfileDetail = computed(() => isDyou.value
-  ? issuerMetadata.configurationFor(selectedProfile.value)
-  : props.profiles.details.value[selectedProfile.value],
-);
+const selectedProfileDetail = computed(() => catalog.detail(selectedProfile.value));
 
 const showCredentialDataOverrideWarning = computed(() => {
-  const example = props.swagger.examples.value[selectedIndex.value];
+  const example = options.examples.value[selectedIndex.value];
   if (!example) return false;
   const title = example.title.toLowerCase();
   return (
@@ -232,31 +127,16 @@ function applySecurityOverridesToJson() {
   return payload;
 }
 
-watch(
-  [keyJson, x5ChainValues],
-  () => {
-    applySecurityOverridesToJson();
-  },
-  { deep: true },
-);
-
-watch(selectedIndex, () =>
-  nextTick(() => {
-    // JsonEditor already stamped selectedProfile via mapExamplePayload.
-    applySecurityOverridesToJson();
-  }),
-);
+if (!enterprise) {
+  watch([keyJson, x5ChainValues], applySecurityOverridesToJson, { deep: true });
+  watch(selectedIndex, applySecurityOverridesToJson, { flush: "post" });
+}
 
 async function submit() {
-  if (!canSubmit.value) return;
-  const payload = applySecurityOverridesToJson();
+  if (submitDisabled.value) return;
+  const payload = enterprise ? readPayload() : applySecurityOverridesToJson();
   if (!payload) return;
-
-  if (useDcApi.value) {
-    await props.session.createDcApiOffer(payload, dcApiMediationRequired.value);
-  } else {
-    await props.session.createOffer(payload);
-  }
+  await sendOffer(props.session, payload, dcApiMediationRequired.value);
 }
 </script>
 
@@ -269,14 +149,14 @@ async function submit() {
           v-if="availableProfiles.length > 0 && !profilesLoading"
           :value="selectedProfile"
           class="form-select"
-          @change="onProfileChange"
+          @change="selectProfile(($event.target as HTMLSelectElement).value)"
         >
           <option
             v-for="p in availableProfiles"
             :key="p.profileId"
             :value="p.profileId"
           >
-            {{ p.name ? `${p.name} (${p.profileId})` : p.profileId }}
+            {{ p.name && p.name !== p.profileId ? `${p.name} (${p.profileId})` : p.profileId }}
           </option>
         </select>
         <div
@@ -302,8 +182,8 @@ async function submit() {
       <JsonViewer
         label="Credential Definition"
         :value="selectedProfileDetail"
-        :loading="isDyou ? profilesLoading : profiles.detailLoading.value"
-        :error="isDyou ? profilesError : profiles.detailError.value"
+        :loading="catalog.detailLoading.value"
+        :error="catalog.detailError.value"
       />
     </div>
 
@@ -311,15 +191,15 @@ async function submit() {
       v-model="json"
       v-model:selected-index="selectedIndex"
       options-label="Credential Offer Options"
-      :examples="swagger.examples.value"
-      :loading="swagger.loading.value"
-      :error="swagger.error.value"
-      :warning="credentialDataOverrideWarning"
+      :examples="options.examples.value"
+      :loading="options.loading.value"
+      :error="options.error.value"
+      :warning="enterprise && json && selectedProfile ? payloadError : credentialDataOverrideWarning"
       :map-example-payload="mapExamplePayload"
-      @reload="swagger.load()"
+      @reload="options.load()"
     />
 
-    <details class="group rounded-xl border border-[--color-border] bg-white">
+    <details v-if="!enterprise" class="group rounded-xl border border-[--color-border] bg-white">
       <summary class="cursor-pointer list-none p-4">
         <div class="flex items-center justify-between gap-4">
           <div>
@@ -401,6 +281,7 @@ async function submit() {
     </details>
 
     <div
+      v-if="wallet.dcApi.issuance"
       class="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900"
     >
       <label class="inline-flex items-center gap-2 font-medium">
