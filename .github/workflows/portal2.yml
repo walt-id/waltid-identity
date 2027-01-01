@@ -30,6 +30,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run test:proxy
+      - run: npm run test:provision
 
   portal2-image:
     name: Portal2 image (${{ matrix.platform }})
