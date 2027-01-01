@@ -1,5 +1,6 @@
 import { computed, ref, watch, type Ref } from "vue";
 import { useIssuerMetadata } from "./useIssuerMetadata.ts";
+import type { useIssuerSession } from "./useIssuerSession.ts";
 import type { useProfiles } from "./useProfiles.ts";
 import { useSwaggerExamples, type SwaggerExample } from "./useSwaggerExamples.ts";
 import { canIssueCredential, type WalletDefinition } from "../utils/walletCatalog.ts";
@@ -91,6 +92,7 @@ export function useAdvancedIssuer(
   const { profiles, loading, options } = catalog;
   const selectedProfile = ref("");
   const enterprise = wallet.issuer === "enterprise";
+  const useDcApi = ref(false);
 
   function readPayload() {
     const payload: unknown = JSON.parse(json.value);
@@ -147,5 +149,15 @@ export function useAdvancedIssuer(
     }
   });
 
-  return { catalog, selectedProfile, selectProfile, mapExamplePayload, readPayload, payloadError };
+  function sendOffer(
+    session: Pick<ReturnType<typeof useIssuerSession>, "createOffer" | "createDcApiOffer">,
+    payload: Record<string, unknown>,
+    mediationRequired: boolean,
+  ) {
+    return wallet.dcApi.issuance && useDcApi.value
+      ? session.createDcApiOffer(payload, mediationRequired)
+      : session.createOffer(payload);
+  }
+
+  return { catalog, selectedProfile, selectProfile, mapExamplePayload, readPayload, payloadError, useDcApi, sendOffer };
 }

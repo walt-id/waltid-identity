@@ -125,3 +125,48 @@ test("walt.id keeps the OSS Swagger example, profile ID and full profile detail"
   oss.json.value = "{";
   assert.ok(oss.payloadError.value);
 });
+
+test("switching from Community to Valera drops the old selection and DC API delivery", async (t) => {
+  const community = { profileId: "eudiPidMdoc", credentialConfigurationId: "pid-mdoc" };
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url === "/api/issuer-metadata?walletId=valera") return metadata(pid, true);
+    if (url.endsWith("/api.json")) return Response.json({ paths: {} });
+    return Response.json(url.endsWith("/profiles") ? [community] : community);
+  });
+  process.env.NUXT_ES_BASE_URL = "https://issuer.example";
+  process.env.NUXT_ES_VALERA_ISSUER_TARGET = "demo.valera";
+  const sent: [string, Record<string, unknown>][] = [];
+  const session = {
+    createOffer: async (payload: unknown) => { sent.push(["qr", payload as Record<string, unknown>]); },
+    createDcApiOffer: async (payload: unknown) => { sent.push(["dc_api", payload as Record<string, unknown>]); },
+  };
+  const json = ref(JSON.stringify({ profileId: "eudiPidMdoc", authMethod: "PRE_AUTHORIZED" }));
+  const scope = effectScope();
+  const previous = scope.run(() => editor("walt-id", json))!;
+  await previous.catalog.load();
+  await nextTick();
+  previous.selectProfile("eudiPidMdoc");
+  previous.useDcApi.value = true;
+  await previous.sendOffer(session, previous.readPayload(), false);
+  assert.equal(sent.pop()?.[0], "dc_api");
+  scope.stop();
+
+  // Keep the old payload to show that it cannot be sent, even without the reset in app.vue.
+  const valera = editor("valera", json);
+  assert.equal(valera.useDcApi.value, false);
+  await valera.catalog.load();
+  await nextTick();
+  assert.ok(valera.payloadError.value);
+  json.value = "";
+  valera.useDcApi.value = true;
+  for (const id of ["pid-mdoc", "pid-sd-jwt"]) {
+    json.value = JSON.stringify(valera.mapExamplePayload(valera.catalog.options.examples.value[0]!.payload));
+    valera.selectProfile(id);
+    assert.equal(valera.payloadError.value, null);
+    await valera.sendOffer(session, valera.readPayload(), false);
+    const [delivery, payload] = sent.pop()!;
+    assert.equal(delivery, "qr");
+    const forward = resolveOfferForward({ ...payload, walletId: "valera" });
+    assert.equal(forward.url, `https://issuer.example/v2/demo.valera.${id}/issuer-service-api/credentials/offers`);
+  }
+});

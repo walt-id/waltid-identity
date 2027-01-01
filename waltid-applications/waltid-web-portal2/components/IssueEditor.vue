@@ -20,7 +20,6 @@ const selectedIndex = defineModel<number>("selectedIndex", { default: 0 });
 const keyJson = ref("");
 const x5ChainValues = ref([""]);
 const optionsError = ref<string | null>(null);
-const useDcApi = ref(false);
 const dcApiMediationRequired = ref(false);
 const dcApiSupport = ref(getDcApiIssuanceSupport());
 
@@ -28,13 +27,12 @@ onMounted(() => {
   dcApiSupport.value = getDcApiIssuanceSupport();
 });
 
+const enterprise = props.wallet.issuer === "enterprise";
+const { catalog, selectedProfile, selectProfile, mapExamplePayload, readPayload, payloadError, useDcApi, sendOffer } =
+  useAdvancedIssuer(props.wallet, useRuntimeConfig().public.issuerBase, props.profiles, json, selectedIndex);
 watch(useDcApi, (enabled) => {
   if (enabled) dcApiSupport.value = getDcApiIssuanceSupport();
 });
-
-const enterprise = props.wallet.issuer === "enterprise";
-const { catalog, selectedProfile, selectProfile, mapExamplePayload, readPayload, payloadError } =
-  useAdvancedIssuer(props.wallet, useRuntimeConfig().public.issuerBase, props.profiles, json, selectedIndex);
 const { profiles: availableProfiles, loading: profilesLoading, error: profilesError, options } = catalog;
 void catalog.load();
 
@@ -138,12 +136,7 @@ async function submit() {
   if (submitDisabled.value) return;
   const payload = enterprise ? readPayload() : applySecurityOverridesToJson();
   if (!payload) return;
-
-  if (props.wallet.dcApi.issuance && useDcApi.value) {
-    await props.session.createDcApiOffer(payload, dcApiMediationRequired.value);
-  } else {
-    await props.session.createOffer(payload);
-  }
+  await sendOffer(props.session, payload, dcApiMediationRequired.value);
 }
 </script>
 
