@@ -1,3 +1,4 @@
+import io.ktor.client.statement.HttpResponse
 import WaltidServicesE2ETests.Companion.ieftSdjwtPresentationRequestPayload
 import WaltidServicesE2ETests.Companion.nameFieldSchemaPresentationRequestPayload
 import WaltidServicesE2ETests.Companion.sdjwtIETFCredential
@@ -299,7 +300,7 @@ class E2ESdJwtTest(
                 selectedCredentials = listOf(newCredential.id),
                 disclosures = newCredential.disclosures?.let { mapOf(newCredential.id to listOf(it)) },
             ),
-            expectStatus = expectSuccess,
+            expectStatus = HttpResponse::expectSuccess,
         )
 
         return verificationId
