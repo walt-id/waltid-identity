@@ -421,10 +421,12 @@ internal object PdfRevisionDiff {
 
     private fun isSignatureFieldOrWidget(item: COSBase?, update: SignatureUpdate): Boolean {
         val dict = item.asDict() ?: return false
-        val field = if (dict.getCOSName(COSName.FT) == COSName.SIG) dict
-        else if (dict.getCOSName(COSName.SUBTYPE) == COSName.WIDGET) dict.getDictionaryObject(COSName.PARENT) as? COSDictionary
-        else null
-        if (field?.getCOSName(COSName.FT) != COSName.SIG || field !in update.fields) return false
+        val field = when {
+            dict.getCOSName(COSName.FT) == COSName.SIG -> dict
+            dict.getCOSName(COSName.SUBTYPE) == COSName.WIDGET -> dict.getDictionaryObject(COSName.PARENT) as? COSDictionary
+            else -> null
+        } ?: return false
+        if (field.getCOSName(COSName.FT) != COSName.SIG || field !in update.fields) return false
         val signature = field.getDictionaryObject(COSName.V) as? COSDictionary ?: return false
         // A leniently ignored, invalid document time-stamp must not authorize a visible overlay.
         if (signature.getCOSName(COSName.TYPE) == COSName.DOC_TIME_STAMP || signature.getNameAsString(COSName.SUB_FILTER) == PdfNames.ETSI_RFC3161.name) {
