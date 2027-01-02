@@ -278,7 +278,7 @@ internal class AndroidBlePeripheralRole internal constructor(
         advertiser = leAdvertiser
         advertisingCallback = callback
         continuation.invokeOnCancellation {
-            runCatching { leAdvertiser.stopAdvertising(callback) }
+            val _ = runCatching { leAdvertiser.stopAdvertising(callback) }
             advertisingCallback = null
         }
         leAdvertiser.startAdvertising(
@@ -323,7 +323,7 @@ internal class AndroidBlePeripheralRole internal constructor(
                 }
                 val controlPeer = activeDevice.get()
                 if (controlPeer != null && controlPeer.address != socket.remoteDevice.address) {
-                    runCatching { socket.close() }
+                    val _ = runCatching { socket.close() }
                     continue
                 }
                 closeL2capListener()
@@ -387,9 +387,9 @@ internal class AndroidBlePeripheralRole internal constructor(
         completion?.dispose()
         stopAdvertising()
         closeL2capListener()
-        activeDevice.getAndSet(null)?.let { device -> runCatching { gattServer?.cancelConnection(device) } }
-        runCatching { gattServer?.clearServices() }
-        runCatching { gattServer?.close() }
+        activeDevice.getAndSet(null)?.let { device -> val _ = runCatching { gattServer?.cancelConnection(device) } }
+        val _ = runCatching { gattServer?.clearServices() }
+        val _ = runCatching { gattServer?.close() }
         gattServer = null
         incomingGatt.close()
         notifications.close()
@@ -401,9 +401,9 @@ internal class AndroidBlePeripheralRole internal constructor(
         activeConnection.getAndSet(null)?.close(reason)
         stopAdvertising()
         closeL2capListener()
-        activeDevice.getAndSet(null)?.let { device -> runCatching { gattServer?.cancelConnection(device) } }
-        runCatching { gattServer?.clearServices() }
-        runCatching { gattServer?.close() }
+        activeDevice.getAndSet(null)?.let { device -> val _ = runCatching { gattServer?.cancelConnection(device) } }
+        val _ = runCatching { gattServer?.clearServices() }
+        val _ = runCatching { gattServer?.close() }
         gattServer = null
         if (!connection.isCompleted) connection.cancel()
         incomingGatt.close()
@@ -411,21 +411,21 @@ internal class AndroidBlePeripheralRole internal constructor(
     }
 
     private fun stopAdvertising() {
-        advertisingCallback?.let { callback -> runCatching { advertiser?.stopAdvertising(callback) } }
+        advertisingCallback?.let { callback -> val _ = runCatching { advertiser?.stopAdvertising(callback) } }
         advertisingCallback = null
         advertiser = null
     }
 
     private fun closeL2capListener() {
-        runCatching { l2capServer?.close() }
+        val _ = runCatching { l2capServer?.close() }
         l2capServer = null
     }
 
     private fun stopGattInfrastructure() {
         stopAdvertising()
-        activeDevice.getAndSet(null)?.let { device -> runCatching { gattServer?.cancelConnection(device) } }
-        runCatching { gattServer?.clearServices() }
-        runCatching { gattServer?.close() }
+        activeDevice.getAndSet(null)?.let { device -> val _ = runCatching { gattServer?.cancelConnection(device) } }
+        val _ = runCatching { gattServer?.clearServices() }
+        val _ = runCatching { gattServer?.close() }
         gattServer = null
         incomingGatt.close()
         notifications.close()
