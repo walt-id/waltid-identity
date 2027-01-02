@@ -206,7 +206,7 @@ class CorsConfigurationTest {
             ConfigManager.preloadedConfigurations.remove(id to WebConfig::class)
             if (config != null) {
                 ConfigManager.registerConfig(id, WebConfig::class)
-                ConfigManager.loadConfig(ConfigManager.ConfigData(id, WebConfig::class), emptyArray()).getOrThrow()
+                val _ = ConfigManager.loadConfig(ConfigManager.ConfigData(id, WebConfig::class), emptyArray()).getOrThrow()
             }
             application {
                 configureCors(exposedHeaders)
