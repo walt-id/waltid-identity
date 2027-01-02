@@ -746,34 +746,34 @@ class PresentationDefinitionTest {
     @Test
     fun testPresentationDefinitionParsing() {
         println("minimalExample")
-        Json.decodeFromString<PresentationDefinition>(minimalExample)
+        val _ = Json.decodeFromString<PresentationDefinition>(minimalExample)
 
         println("filterByCredentialType")
-        Json.decodeFromString<PresentationDefinition>(filterByCredentialType)
+        val _ = Json.decodeFromString<PresentationDefinition>(filterByCredentialType)
 
         println("twoFiltersSimplified")
-        Json.decodeFromString<PresentationDefinition>(twoFiltersSimplified)
+        val _ = Json.decodeFromString<PresentationDefinition>(twoFiltersSimplified)
 
         println("twoFiltersRealWorld")
-        Json.decodeFromString<PresentationDefinition>(twoFiltersRealWorld)
+        val _ = Json.decodeFromString<PresentationDefinition>(twoFiltersRealWorld)
 
         println("formats")
-        Json.decodeFromString<PresentationDefinition>(formats)
+        val _ = Json.decodeFromString<PresentationDefinition>(formats)
 
 
         println("singleGroupExample")
-        Json.decodeFromString<PresentationDefinition>(singleGroupExample)
+        val _ = Json.decodeFromString<PresentationDefinition>(singleGroupExample)
 
         println("multiGroupExample")
-        Json.decodeFromString<PresentationDefinition>(multiGroupExample)
+        val _ = Json.decodeFromString<PresentationDefinition>(multiGroupExample)
 
         println("descriptorIdToken")
-        Json.decodeFromString<PresentationDefinition>(descriptorIdToken)
+        val _ = Json.decodeFromString<PresentationDefinition>(descriptorIdToken)
 
         println("verifiableCredentialExpiration")
-        Json.decodeFromString<PresentationDefinition.InputDescriptor>(verifiableCredentialExpiration)
+        val _ = Json.decodeFromString<PresentationDefinition.InputDescriptor>(verifiableCredentialExpiration)
         println("verifiableCredentialRevocationStatus")
-        Json.decodeFromString<PresentationDefinition.InputDescriptor>(verifiableCredentialRevocationStatus)
+        val _ = Json.decodeFromString<PresentationDefinition.InputDescriptor>(verifiableCredentialRevocationStatus)
     }
 
 }
