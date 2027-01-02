@@ -88,8 +88,8 @@ class SubmissionRequirementTest {
 
     @Test
     fun submissionRequirementParsing() {
-        Json.decodeFromString<List<SubmissionRequirement>>(submissionRequirement)
-        Json.decodeFromString<List<SubmissionRequirement>>(submissionRequirements)
+        val _ = Json.decodeFromString<List<SubmissionRequirement>>(submissionRequirement)
+        val _ = Json.decodeFromString<List<SubmissionRequirement>>(submissionRequirements)
     }
 
 }
