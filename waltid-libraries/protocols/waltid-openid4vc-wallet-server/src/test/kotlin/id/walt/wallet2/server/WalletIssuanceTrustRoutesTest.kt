@@ -42,7 +42,7 @@ class WalletIssuanceTrustRoutesTest {
     fun isolatedDeferredPollAnswersAnIssuanceTrustRejectionWithItsReasonAndStoresNothing() = testApplication {
         val issuer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         issuer.createContext("/deferred") { exchange ->
-            exchange.requestBody.use { it.readBytes() }
+            exchange.requestBody.use { val _ = it.readBytes() }
             val bytes = """{"credentials":[{"credential":"${unresolvableIssuerSdJwt()}"}]}""".toByteArray()
             exchange.responseHeaders.add("Content-Type", "application/json")
             exchange.sendResponseHeaders(200, bytes.size.toLong())
