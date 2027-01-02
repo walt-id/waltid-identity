@@ -1,9 +1,9 @@
 [versions]
 # Build/compilation versions
 # Keep Kotlin aligned with suspend-transform and supported by SKIE.
-kotlin = "2.4.20"
+kotlin = "2.5.0"
 binary-compatibility-validator = "0.18.2"
-suspend-transform = "2.4.20-0.15.0"
+suspend-transform = "2.5.0-0.15.0"
 jspecify = "1.0.1"
 
 # Used for build-plugins
@@ -126,13 +126,13 @@ tink = "1.24.0"
 sqldelight = "2.4.1"
 leakcanary = "2.14"
 sqlcipher-android = "4.20.0"
-skie = "0.10.16"
+skie = "0.10.17"
 
 # Testing
 junit = "4.13.2"
 junit-jupiter = "6.1.3"
 testcontainers = "2.0.5"
-mokkery = "3.6.0"
+mokkery = "3.7.0"
 robolectric = "4.18.1"
 # iOS Compose baselines are recorded with 1.76.0.
 roborazzi = "1.76.0"
