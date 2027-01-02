@@ -386,7 +386,7 @@ class ExchangeExternalSignatures(private val e2e: E2ETest) {
         lateinit var offerURL: String
         assert(issuanceRequests.isNotEmpty()) { "How can I test the flow with no issuance requests?" }
         val firstIssuanceRequest = issuanceRequests.first()
-        assertNotNull(firstIssuanceRequest.credentialFormat) { "Credential format must be defined to infer which issuer endpoint to call" }
+        assertNotNull(firstIssuanceRequest.credentialFormat, "Credential format must be defined to infer which issuer endpoint to call")
         if (issuanceRequests.size == 1) {
             when (firstIssuanceRequest.credentialFormat) {
                 CredentialFormat.mso_mdoc -> {
@@ -463,7 +463,7 @@ class ExchangeExternalSignatures(private val e2e: E2ETest) {
         val offeredCredentialProofsOfPossession = prepareResponse.offeredCredentialsProofRequests.map {
             computeProofOfPossessionFromProofRequest(it)
         }
-        assertNotNull(prepareResponse.accessToken) { "There should be an access token in the response of the prepare endpoint" }
+        assertNotNull(prepareResponse.accessToken, "There should be an access token in the response of the prepare endpoint")
         response = client.post("/wallet-api/wallet/$walletId/exchange/external_signatures/offer/submit") {
             setBody(
                 SubmitOID4VCIRequest.build(
