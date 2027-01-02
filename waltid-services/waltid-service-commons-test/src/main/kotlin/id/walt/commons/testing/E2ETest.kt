@@ -177,7 +177,7 @@ class E2ETest(
             val err = result.exceptionOrNull()!!
             term.println("Error causing fail early: ${err.stackTraceToString()}")
             term.println()
-            result.getOrThrow()
+            val _ = result.getOrThrow()
         }
 
         testResults.add(result)
