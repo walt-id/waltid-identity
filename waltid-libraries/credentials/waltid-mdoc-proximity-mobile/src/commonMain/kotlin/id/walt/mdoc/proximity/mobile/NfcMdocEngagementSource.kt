@@ -502,8 +502,8 @@ public class NfcMdocEngagementSource(
             )
         } catch (failure: Throwable) {
             withContext(NonCancellable) {
-                runCatching { preparedHost?.close(ProximityCloseReason.CANCELLED) }
-                runCatching { preparedRouter?.deactivate(ProximityCloseReason.CANCELLED) }
+                val _ = runCatching { preparedHost?.close(ProximityCloseReason.CANCELLED) }
+                val _ = runCatching { preparedRouter?.deactivate(ProximityCloseReason.CANCELLED) }
                 nfcResources.closeAll(ProximityCloseReason.CANCELLED)
                 qrResources.closeAll(ProximityCloseReason.CANCELLED)
             }
@@ -659,7 +659,7 @@ public class NfcMdocEngagementSource(
     private suspend fun closeUnselected(candidates: List<PreparedTransport>, selected: PreparedTransport?) {
         withContext(NonCancellable) {
             candidates.filterNot { it === selected }.forEach {
-                runCatching { it.close(ProximityCloseReason.LOST_RACE) }
+                val _ = runCatching { it.close(ProximityCloseReason.LOST_RACE) }
             }
         }
     }
@@ -1077,7 +1077,7 @@ private class PreparedTransportRegistry {
             transports.values.toList().also { transports.clear() }
         }
         withContext(NonCancellable) {
-            owned.forEach { transport -> runCatching { transport.close(reason) } }
+            owned.forEach { transport -> val _ = runCatching { transport.close(reason) } }
         }
     }
 }
