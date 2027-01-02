@@ -26,7 +26,7 @@ Use the [public SDK checklist](sdk-api-review.md) for changes to the Kotlin wall
 
 Use Android Studio for Android application and Android Gradle Plugin work. IntelliJ IDEA can still be useful for common Kotlin/JVM code, but should not be treated as the supported Android import/build path while Android plugin support is incomplete for the Android Gradle Plugin used by this repository.
 
-Use Xcode for the iOS app and simulator work. Use the command line for CI-like checks.
+Use Xcode for the iOS app and simulator work. Kotlin 2.5 requires an Apple Silicon Mac for Kotlin/Native Apple builds; Intel macOS hosts and the `macosX64` native target are no longer supported. JVM builds are unaffected. See the [Kotlin 2.5 native target changes](https://kotlinlang.org/docs/whatsnew25.html#support-for-xcode-27-and-changes-to-native-target-support). Use the command line for CI-like checks.
 
 The Compose demo app's Android and iOS targets use the mobile wallet SDK with platform-backed keys and local persistence. Its Web/Wasm host is a separate custodial demo using a Wallet API2 server for credential storage and status checks. The browser does not run the mobile SDK, native platform keys or mobile persistence; validate each host through its own integration and evidence lane.
 
@@ -119,7 +119,7 @@ Enable only the platform builds your machine can support. Android requires an An
 
 For a published dependency, follow the [integration guide](https://docs.walt.id/community-stack/mobile-wallet/integrate-the-sdk).
 For native Swift, skip to [Build WalletCore](#build-walletcore). The Android and Kotlin
-Multiplatform examples below build Identity from source. This checkout uses AGP 9.3.3, Kotlin 2.4.20,
+Multiplatform examples below build Identity from source. This checkout uses AGP 9.3.3, Kotlin 2.5.0,
 Gradle 9.9.1, JDK 21 and Android SDK 37. Use [Android Studio Quail 2 (2026.1.2) or a compatible later release](https://developer.android.com/build/releases/about-agp#android_gradle_plugin_and_android_studio_compatibility)
 for IDE sync with AGP 9.3. The wrapper also works without Android Studio.
 
@@ -172,7 +172,7 @@ In the root `build.gradle.kts`, align AGP’s built-in Kotlin compiler and decla
 ```kotlin
 buildscript {
     dependencies {
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.20")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
     }
 }
 
