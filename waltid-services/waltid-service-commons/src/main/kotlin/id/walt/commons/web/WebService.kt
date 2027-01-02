@@ -57,7 +57,7 @@ data class WebService(
             module = webServiceModule
         )
 
-        runCatching { server.start(wait = true) }.getOrElse { ex ->
+        val _ = runCatching { server.start(wait = true) }.getOrElse { ex ->
 
             when {
                 ex is BindException || ex.cause is BindException -> {
