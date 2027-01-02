@@ -107,7 +107,7 @@ internal class AndroidBleCentralRole(
         }
         scanCallback = callback
         continuation.invokeOnCancellation {
-            if (delivered.compareAndSet(false, true)) runCatching { scanner.stopScan(callback) }
+            if (delivered.compareAndSet(false, true)) { val _ = runCatching { scanner.stopScan(callback) } }
             scanCallback = null
         }
         scanner.startScan(
@@ -115,7 +115,7 @@ internal class AndroidBleCentralRole(
             ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
             callback,
         )
-        if (!continuation.isActive || closed.get()) runCatching { scanner.stopScan(callback) }
+        if (!continuation.isActive || closed.get()) { val _ = runCatching { scanner.stopScan(callback) } }
     }
 
     private suspend fun establishBearer(session: AndroidCentralGattSession): BleRawConnection {
@@ -165,7 +165,7 @@ internal class AndroidBleCentralRole(
     override fun close(reason: ProximityCloseReason) {
         if (!closed.compareAndSet(false, true)) return
         completion?.dispose()
-        scanCallback?.let { callback -> runCatching { adapter.bluetoothLeScanner?.stopScan(callback) } }
+        scanCallback?.let { callback -> val _ = runCatching { adapter.bluetoothLeScanner?.stopScan(callback) } }
         scanCallback = null
         pendingSocket.getAndSet(null)?.close()
         connection?.close(reason)
@@ -354,8 +354,8 @@ internal class AndroidCentralGattSession(
 
     private fun closeGatt() {
         ownedGatt.getAndSet(null)?.let { resource ->
-            runCatching { resource.disconnect() }
-            runCatching { resource.close() }
+            val _ = runCatching { resource.disconnect() }
+            val _ = runCatching { resource.close() }
         }
     }
 
