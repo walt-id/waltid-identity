@@ -22,14 +22,14 @@ class CredentialsApi(private val e2e: E2ETest, private val client: HttpClient) {
     ) = e2e.test("/wallet-api/wallet/{wallet}/credentials - list credentials") {
         client.get("/wallet-api/wallet/$wallet/credentials") {
             url {
-                filter.toMap().onEach {
+                filter.toMap().forEach {
                     parameters.append(it.key, it.value.toString())
                 }
             }
         }.expectSuccess().apply {
             val credentials = body<List<WalletCredential>>()
             assertTrue(credentials.size == expectedSize) { "should have $expectedSize credentials, but has ${credentials.size}" }
-            expectedCredential.onEach { cid -> assertNotNull(credentials.single { it.id == cid }) { "credential not found for id: $cid" } }
+            expectedCredential.forEach { cid -> assertNotNull(credentials.single { it.id == cid }, "credential not found for id: $cid") }
         }
     }
 
