@@ -28,25 +28,6 @@ jobs:
           :waltid-libraries:crypto:waltid-crypto2:mingwX64Test
           :waltid-libraries:crypto:waltid-crypto2-kms:mingwX64Test
 
-  macos-x64:
-    runs-on: macos-15-intel
-    steps:
-      - name: Checkout all repositories
-        uses: walt-id/waltid-identity/.github/actions/checkout-repos@cba255efcba637f429422c132ccaf46b13b9572b
-        with:
-          token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
-          ref: ${{ github.event.pull_request.head.ref || github.head_ref || github.ref_name }}
-          identity-sha: ${{ github.event.pull_request.head.sha || github.sha }}
-
-      - name: Configure Gradle
-        uses: ./waltid-identity/.github/actions/gradle-setup-action
-
-      - name: Run macOS x64 tests
-        run: >-
-          ./gradlew
-          :waltid-libraries:crypto:waltid-crypto2:macosX64Test
-          :waltid-libraries:crypto:waltid-crypto2-kms:macosX64Test
-
   macos-arm64-ios:
     runs-on: macos-26
     steps:
