@@ -18,6 +18,7 @@ kotlin {
             // Ktor client — outbound HTTP only (token requests, credential requests, VP submission)
             // No Ktor server dependency; this library has no concept of HTTP routes.
             implementation(identityLibs.bundles.waltid.ktor.client)
+            api(identityLibs.ktor.client.core)
 
             // Centralised HTTP client creation / configuration (engine, TLS, redirects, logging)
             implementation(project(":waltid-libraries:web:waltid-web-data-fetching"))
