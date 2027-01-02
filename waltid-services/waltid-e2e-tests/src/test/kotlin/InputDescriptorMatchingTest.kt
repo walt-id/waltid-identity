@@ -1,3 +1,4 @@
+import io.ktor.client.statement.HttpResponse
 import id.walt.issuer.issuance.IssuanceRequest
 import id.walt.issuer.issuance.openapi.issuerapi.IssuanceExamples
 import id.walt.oid4vc.util.JwtUtils
@@ -138,9 +139,9 @@ class InputDescriptorMatchingTest(
             did, resolvedPresentationOfferString, listOf(credentialToPresent.id),
             credentialToPresent.disclosures?.let { mapOf(credentialToPresent.id to listOf(it)) })
         if (shouldBeSuccess)
-            exchangeApi.usePresentationRequest(wallet, usePresentationReq, expectSuccess)
+            exchangeApi.usePresentationRequest(wallet, usePresentationReq, HttpResponse::expectSuccess)
         else
-            exchangeApi.usePresentationRequest(wallet, usePresentationReq, expectFailure)
+            exchangeApi.usePresentationRequest(wallet, usePresentationReq, HttpResponse::expectFailure)
         // end region
     }
 
