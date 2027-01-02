@@ -49,7 +49,7 @@ class WalletTokenRoutesTest {
                   "issuer":"${selectedServer.get()}",${advertised.get()?.let { """"authorization_response_iss_parameter_supported":$it,""" }.orEmpty()}"token_endpoint":"$issuerUrl/token","authorization_endpoint":"${selectedServer.get()}/authorize",
                   "response_types_supported":["code"]}"""
                 "/token" -> {
-                    exchange.requestBody.use { it.readBytes() }
+                    exchange.requestBody.use { val _ = it.readBytes() }
                     tokenCalls.incrementAndGet()
                     """{"access_token":"access","expires_in":60,"token_type":"Bearer","scope":"identity",
                       "authorization_details":[{"type":"openid_credential","credential_configuration_id":"identity",
