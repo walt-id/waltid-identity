@@ -52,7 +52,7 @@ class DidsApi(private val e2e: E2ETest, private val client: HttpClient) {
         e2e.test("/wallet-api/wallet/{wallet}/dids/create/${payload.method} - create did:${payload.method}") {
             client.post("/wallet-api/wallet/$wallet/dids/create/${payload.method}") {
                 url {
-                    payload.toMap().onEach {
+                    payload.toMap().forEach {
                         parameters.append(it.key, it.value)
                     }
                 }
