@@ -33,6 +33,6 @@ internal class BlockingSocket<T : Closeable>(val socket: T) : Closeable {
     }
 
     override fun close() {
-        if (closed.compareAndSet(false, true)) runCatching { socket.close() }
+        if (closed.compareAndSet(false, true)) { val _ = runCatching { socket.close() } }
     }
 }

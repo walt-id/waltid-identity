@@ -59,10 +59,10 @@ class PresentationSubmissionTest {
     @Test
     fun testPresentationSubmissionParsing() {
         println("presentationSubmission")
-        Json.decodeFromString<PresentationSubmission>(presentationSubmission)
+        val _ = Json.decodeFromString<PresentationSubmission>(presentationSubmission)
 
         println("nestedSubmission")
-        Json.decodeFromString<PresentationSubmission>(nestedSubmission)
+        val _ = Json.decodeFromString<PresentationSubmission>(nestedSubmission)
 
     }
 

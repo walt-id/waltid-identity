@@ -1,4 +1,5 @@
 
+import kotlin.IgnorableReturnValue
 import id.walt.commons.ServiceConfiguration
 import id.walt.commons.config.ConfigManager
 import id.walt.commons.featureflag.CommonsFeatureCatalog
@@ -447,19 +448,25 @@ fun String.expectLooksLikeJwt(): String =
     also { assertTrue(startsWith("ey") && count { it == '.' } == 2) { "Does not look like JWT" } }
 
 
-val expectSuccess: suspend HttpResponse.() -> HttpResponse = {
-    kotlin.test.assertTrue(
+@IgnorableReturnValue
+suspend fun HttpResponse.expectSuccess(): HttpResponse {
+    assertTrue(
         this.status.isSuccess(),
         "HTTP status is non-successful for response: $this, body is ${this.bodyAsText()}"
-    ); this
+    )
+    return this
 }
 
-val expectRedirect: HttpResponse.() -> HttpResponse = {
-    assertTrue(this.status == HttpStatusCode.Found) { "HTTP status is non-successful" }; this
+@IgnorableReturnValue
+fun HttpResponse.expectRedirect(): HttpResponse {
+    assertTrue(this.status == HttpStatusCode.Found) { "HTTP status is non-successful" }
+    return this
 }
 
-val expectFailure: HttpResponse.() -> HttpResponse = {
-    assertTrue(!status.isSuccess()) { "HTTP status is successful" }; this
+@IgnorableReturnValue
+fun HttpResponse.expectFailure(): HttpResponse {
+    assertTrue(!status.isSuccess()) { "HTTP status is successful" }
+    return this
 }
 
 fun JsonElement.tryGetData(key: String): JsonElement? = key.split('.').let { it ->

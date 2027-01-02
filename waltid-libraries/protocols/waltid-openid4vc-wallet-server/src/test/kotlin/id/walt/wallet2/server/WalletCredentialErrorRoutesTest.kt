@@ -35,7 +35,7 @@ class WalletCredentialErrorRoutesTest {
         val issuer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         issuer.createContext("/credential") { exchange ->
             credentialRequests.incrementAndGet()
-            exchange.requestBody.use { it.readBytes() }
+            exchange.requestBody.use { val _ = it.readBytes() }
             val (status, body) = upstream.get()
             val bytes = body.toByteArray()
             exchange.responseHeaders.add("Content-Type", "application/json")

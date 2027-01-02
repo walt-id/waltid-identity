@@ -81,7 +81,7 @@ internal object Pkcs11Sessions {
     suspend fun invalidate(tokenId: TokenId) = lock.withLock {
         entries.keys.filter { it.tokenId == tokenId }.forEach { key ->
             entries.remove(key)?.let { entry ->
-                runCatching { (entry.session.provider as? AuthProvider)?.logout() }
+                val _ = runCatching { (entry.session.provider as? AuthProvider)?.logout() }
             }
         }
     }
@@ -96,7 +96,7 @@ internal object Pkcs11Sessions {
         // token - including the other template variant of the same token. Logging out while a second variant was in
         // use deauthenticated it, which surfaced as CKR_USER_NOT_LOGGED_IN on its next operation.
         if (entries.keys.none { it.tokenId == tokenId }) {
-            runCatching { (entry.session.provider as? AuthProvider)?.logout() }
+            val _ = runCatching { (entry.session.provider as? AuthProvider)?.logout() }
         }
     }
 

@@ -95,7 +95,7 @@ class Pkcs11KeyProvider(
             createPkcs11Certificate(alias, spec, keyPair, session)
                 .also { session.keyStore.setKeyEntry(alias, keyPair.private, null, arrayOf(it)) }
         } catch (cause: Throwable) {
-            runCatching { session.keyStore.deleteEntry(alias) }
+            val _ = runCatching { session.keyStore.deleteEntry(alias) }
             throw cause
         }
         val storedData = Pkcs11StoredKeyData(options.copy(alias = null), alias)

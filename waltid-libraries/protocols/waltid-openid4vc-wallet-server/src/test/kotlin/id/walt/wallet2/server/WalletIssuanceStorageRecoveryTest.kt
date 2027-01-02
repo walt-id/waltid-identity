@@ -81,7 +81,7 @@ class WalletIssuanceStorageRecoveryTest {
                   "issuer":"$issuerUrl","token_endpoint":"$issuerUrl/token","authorization_endpoint":"$issuerUrl/authorize",
                   "response_types_supported":["code"],"authorization_details_types_supported":["openid_credential"]}"""
                 "/token" -> {
-                    exchange.requestBody.use { it.readBytes() }
+                    exchange.requestBody.use { val _ = it.readBytes() }
                     tokens.incrementAndGet()
                     val ids = if (datasets) """["dataset-a","dataset-b"]""" else """["dataset-a"]"""
                     """{"access_token":"test-token","token_type":"Bearer","authorization_details":[

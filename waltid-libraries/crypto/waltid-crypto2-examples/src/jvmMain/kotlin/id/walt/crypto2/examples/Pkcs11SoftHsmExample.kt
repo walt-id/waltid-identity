@@ -128,7 +128,7 @@ object Pkcs11SoftHsmExample {
 
             // PKCS11 providerData is JSON containing options and alias; inspect it without printing the document.
             val providerMetadataJson = stored.providerData.toByteArray().decodeToString()
-            Json.parseToJsonElement(providerMetadataJson)
+            val _ = Json.parseToJsonElement(providerMetadataJson)
             val pinReferencePresent = pinReference in providerMetadataJson
             val pinValuePresent = pinValue in providerMetadataJson
             check(pinReferencePresent && !pinValuePresent) { "Serialized PKCS11 metadata must contain only the PIN reference" }

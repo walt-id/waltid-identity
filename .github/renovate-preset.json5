@@ -42,7 +42,7 @@
       matchPackageNames: [
         '/^org\\.jetbrains\\.kotlin(\\.|:|$)/',
       ],
-      allowedVersions: '<=2.4.20',
+      allowedVersions: '<=2.5.0',
     },
     {
       description: 'Browser visual baselines are recorded with Playwright 1.62.0 and the pinned CI image. Bump the package, image digest, and baselines together.',

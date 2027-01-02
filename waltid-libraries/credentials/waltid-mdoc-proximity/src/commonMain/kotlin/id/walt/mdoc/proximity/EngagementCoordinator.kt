@@ -274,7 +274,7 @@ class MdocEngagementCoordinator {
         sources: Collection<PreparedMdocEngagement>,
         reason: ProximityCloseReason,
     ) = withContext(NonCancellable) {
-        sources.forEach { source -> runCatching { source.close(reason) } }
+        sources.forEach { source -> val _ = runCatching { source.close(reason) } }
     }
 }
 
@@ -317,7 +317,7 @@ class QrMdocEngagementSource(
             )
         } catch (failure: Throwable) {
             withContext(NonCancellable) {
-                transports.transports.forEach { runCatching { it.close(ProximityCloseReason.CANCELLED) } }
+                transports.transports.forEach { val _ = runCatching { it.close(ProximityCloseReason.CANCELLED) } }
             }
             throw failure
         }
@@ -357,7 +357,7 @@ private class PreparedQrMdocEngagement(
         }
         if (!shouldClose) return
         withContext(NonCancellable) {
-            transports.transports.forEach { runCatching { it.close(reason) } }
+            transports.transports.forEach { val _ = runCatching { it.close(reason) } }
         }
     }
 }

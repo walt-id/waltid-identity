@@ -80,7 +80,7 @@ internal object MdocSessionKeyValidator {
         val x = jwk.requiredCoordinate("x", coordinateBytes)
         val y = jwk.requiredCoordinate("y", coordinateBytes)
         val raw = byteArrayOf(0x04) + x + y
-        provider.get(ECDH).publicKeyDecoder(providerCurve).decodeFromByteArray(EC.PublicKey.Format.RAW, raw)
+        val _ = provider.get(ECDH).publicKeyDecoder(providerCurve).decodeFromByteArray(EC.PublicKey.Format.RAW, raw)
         return KeySpec.Ec(curve)
     }
 
@@ -92,7 +92,7 @@ internal object MdocSessionKeyValidator {
             else -> throw IllegalArgumentException("Unsupported XDH cipher-suite 1 session curve")
         }
         val x = jwk.requiredCoordinate("x", coordinateBytes)
-        provider.get(XDH).publicKeyDecoder(providerCurve).decodeFromByteArray(XDH.PublicKey.Format.RAW, x)
+        val _ = provider.get(XDH).publicKeyDecoder(providerCurve).decodeFromByteArray(XDH.PublicKey.Format.RAW, x)
         return KeySpec.Montgomery(curve)
     }
 

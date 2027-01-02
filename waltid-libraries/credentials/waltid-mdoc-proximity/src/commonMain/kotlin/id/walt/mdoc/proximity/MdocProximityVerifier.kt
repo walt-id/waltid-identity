@@ -40,7 +40,7 @@ object MdocProximityVerifier {
         eReaderKey: ByteArray,
         handover: MdocSessionHandover,
     ): Submission {
-        coseCompliantCbor.decodeFromByteArray<DeviceEngagement>(deviceEngagement)
+        val _ = coseCompliantCbor.decodeFromByteArray<DeviceEngagement>(deviceEngagement)
         val readerKey = coseCompliantCbor.decodeFromByteArray<CoseKey>(eReaderKey)
         if (readerKey.d != null) throw PrivateReaderKeyException()
         validateMdocCbor(deviceResponse)

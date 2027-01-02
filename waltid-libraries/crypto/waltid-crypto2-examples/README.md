@@ -142,14 +142,11 @@ Run these commands on Windows. Cross-platform compilation can be checked from an
 
 ## macOS
 
-Use the command matching the host architecture. macOS exposes portable examples only because the Apple providers do not opt in to secp256k1.
+Use an Apple Silicon Mac. Kotlin 2.5 no longer supports Intel macOS native targets or Intel macOS build hosts. macOS exposes portable examples only because the Apple providers do not opt in to secp256k1.
 
 ```shell
-./gradlew :waltid-libraries:crypto:waltid-crypto2-examples:runDebugExecutableMacosX64
-./gradlew :waltid-libraries:crypto:waltid-crypto2-examples:macosX64Test
 ./gradlew :waltid-libraries:crypto:waltid-crypto2-examples:runDebugExecutableMacosArm64
 ./gradlew :waltid-libraries:crypto:waltid-crypto2-examples:macosArm64Test
-./gradlew :waltid-libraries:crypto:waltid-crypto2-examples:compileKotlinMacosX64
 ./gradlew :waltid-libraries:crypto:waltid-crypto2-examples:compileKotlinMacosArm64
 ```
 
@@ -187,7 +184,7 @@ examples avoid printing private JWK, PKCS8, PEM, shared-secret, and decrypted ke
 | WASM browser | Yes | No | No | No | WebCrypto WASM | Chrome test executed |
 | Linux x64 | Yes | No | Yes (OpenSSL 3) | No | OpenSSL 3 prebuilt | Executed |
 | Windows x64 | Yes | No | Yes (OpenSSL 3) | No | OpenSSL 3 prebuilt | Cross-compiled |
-| macOS x64/arm64 | Yes | No | No | No | Apple optimal provider | Cross-compiled |
+| macOS arm64 | Yes | No | No | No | Apple optimal provider | Cross-compiled |
 
 ## Limitations
 

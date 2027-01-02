@@ -64,7 +64,7 @@ kotlin {
             // JSON
             implementation(identityLibs.kotlinx.serialization.json)
 
-            implementation(identityLibs.optimumcode.jsonschemavalidator)
+            api(identityLibs.optimumcode.jsonschemavalidator)
             implementation(identityLibs.jsonpathkt)
 
             /*
