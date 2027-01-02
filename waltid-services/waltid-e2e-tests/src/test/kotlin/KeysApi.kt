@@ -48,9 +48,9 @@ class KeysApi(private val e2e: E2ETest, private val client: HttpClient) {
         e2e.test("/wallet-api/wallet/{wallet}/keys/{keyId}/meta - key meta") {
             client.get("/wallet-api/wallet/$wallet/keys/$keyId/meta").expectSuccess().apply {
                 val response = body<JsonElement>()
-                assertNotNull(response.tryGetData("keyId")?.jsonPrimitive?.content) { "Missing _keyId_ component!" }
+                assertNotNull(response.tryGetData("keyId")?.jsonPrimitive?.content, "Missing _keyId_ component!")
                 assertTrue(response.tryGetData("keyId")?.jsonPrimitive?.content == keyId) { "Wrong _keyId_ value!" }
-                assertNotNull(response.tryGetData("type")?.jsonPrimitive?.content) { "Missing _type_ component!" }
+                assertNotNull(response.tryGetData("type")?.jsonPrimitive?.content, "Missing _type_ component!")
                 when (expected.backend) {
                     "jwt" -> assertTrue(response.tryGetData("type")!!.jsonPrimitive.content.endsWith("JwkKeyMeta")) { "Missing _type_ component!" }
                     "tse" -> TODO()
