@@ -17,7 +17,7 @@ internal class WifiAwareNativeResource<T : AutoCloseable> : Closeable {
                 true
             }
         }
-        if (accepted) ready.complete(Unit) else runCatching { value.close() }
+        if (accepted) ready.complete(Unit) else { val _ = runCatching { value.close() } }
     }
 
     suspend fun await(): T = try {
@@ -40,6 +40,6 @@ internal class WifiAwareNativeResource<T : AutoCloseable> : Closeable {
             resource.also { resource = null }
         }
         ready.cancel()
-        runCatching { owned?.close() }
+        val _ = runCatching { owned?.close() }
     }
 }
