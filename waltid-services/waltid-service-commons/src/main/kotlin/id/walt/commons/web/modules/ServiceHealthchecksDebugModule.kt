@@ -152,7 +152,7 @@ object ServiceHealthChecksDebugModule {
             healthCheckRegistry.close()
         }
         Runtime.getRuntime().addShutdownHook(Thread {
-            runCatching { healthCheckRegistry.close() }
+            val _ = runCatching { healthCheckRegistry.close() }
         })
 
         // Custom debug endpoints
