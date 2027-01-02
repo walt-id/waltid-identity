@@ -166,12 +166,6 @@ kotlin {
             entryPoint = "id.walt.crypto2.examples.main"
         }
     }
-    macosX64 {
-        binaries.executable {
-            baseName = "waltid-crypto2-examples"
-            entryPoint = "id.walt.crypto2.examples.main"
-        }
-    }
     macosArm64 {
         binaries.executable {
             baseName = "waltid-crypto2-examples"
