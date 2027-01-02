@@ -120,7 +120,7 @@ class OciKmsKeyProvider(
         val providerData = OciStoredKeyData.decode(stored.providerData)
         require(providerData.remoteKeyId.isNotBlank()) { "Stored OCI key ID cannot be blank" }
         require(providerData.keyVersion.isNotBlank()) { "Stored OCI key version cannot be blank" }
-        buildJsonObject { stored.spec.writeOciKeyShape(this) }
+        val _ = buildJsonObject { stored.spec.writeOciKeyShape(this) }
         return key(stored, providerData)
     }
 
