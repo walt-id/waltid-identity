@@ -89,7 +89,7 @@ class ExchangeApi(private val e2e: E2ETest, private val client: HttpClient) {
         suspend fun usePresentationRequest(
         wallet: Uuid,
         request: UsePresentationRequest,
-        expectStatus: suspend HttpResponse.() -> HttpResponse = expectSuccess,
+        expectStatus: suspend HttpResponse.() -> HttpResponse = HttpResponse::expectSuccess,
     ) = e2e.test("/wallet-api/wallet/{wallet}/exchange/usePresentationRequest - present credentials") {
         client.post("/wallet-api/wallet/$wallet/exchange/usePresentationRequest") {
             setBody(request)
